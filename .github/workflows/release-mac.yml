@@ -1,0 +1,30 @@
+name: Build Mac app
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/intelligent-davinci-9bzdog, main]
+    paths: [src/**, src-tauri/**, package.json, .github/workflows/release-mac.yml]
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npm ci
+      - run: npm test
+      - uses: tauri-apps/tauri-action@v0
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+        with:
+          tagName: v__VERSION__
+          releaseName: ChartPilot v__VERSION__
+          releaseBody: "Mac download: open the Assets list below and click the .dmg file. Install steps are in the README."
+          releaseDraft: false
+          prerelease: false
+          args: --target universal-apple-darwin

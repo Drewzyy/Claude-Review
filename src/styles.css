@@ -1,0 +1,20 @@
+:root{--bg:#151619;--s1:#1c1d21;--s2:#24262b;--b:#2e3036;--t:#e6e7ea;--m:#8b8f98;--a:#7aa2ff;--o:#ff9a3c;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Inter",sans-serif;color:var(--t);background:var(--bg)}
+*{box-sizing:border-box}body{margin:0}
+.app{display:flex;height:100vh}
+aside{width:210px;background:var(--s1);border-right:1px solid var(--b);padding:14px 8px;display:flex;flex-direction:column;gap:2px}
+.brand{font-weight:600;padding:4px 10px 14px}.ver{color:var(--m);font-weight:400;font-size:11px}
+.nav{all:unset;padding:6px 10px;border-radius:6px;color:var(--m);cursor:pointer}.nav:hover{background:var(--s2);color:var(--t)}.nav.on{background:var(--s2);color:var(--t)}
+.local{margin-top:auto;padding:10px;color:var(--m);font-size:11px}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#4cc38a;margin-right:6px}
+main{flex:1;overflow:auto;padding:24px 32px}
+h1{font-size:18px;font-weight:600;margin:0 0 16px}h2{font-size:14px;margin:0 0 8px}
+.muted{color:var(--m)}.small{font-size:11px}.mono{font-family:ui-monospace,Menlo,monospace}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+.stat,.card{background:var(--s1);border:1px solid var(--b);border-radius:8px;padding:12px 14px}.card{margin-bottom:14px}
+.k{color:var(--m);font-size:11px}.v{font-size:16px;margin-top:2px}
+button.primary{background:var(--a);color:#0b0d12;border:0;border-radius:6px;padding:6px 12px;font-weight:600;cursor:pointer}button:disabled{opacity:.4;cursor:default}
+.step{display:flex;gap:10px;background:var(--s1);border:1px solid var(--b);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
+.err{color:#ff6b6b}.warn{color:var(--o);font-size:12px}.req{color:var(--o)}
+.row{display:flex;gap:12px;align-items:center;margin-bottom:10px}
+select,input:not([type]){background:var(--s2);color:var(--t);border:1px solid var(--b);border-radius:5px;padding:3px 6px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--b);vertical-align:top}th{color:var(--m);font-weight:500;font-size:11px}
+tr.hidden{opacity:.3}.chk{display:block;font-size:12px}

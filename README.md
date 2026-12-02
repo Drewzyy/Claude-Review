@@ -1,0 +1,35 @@
+# ChartPilot
+
+Local-only desktop app to help with clinical chart abstraction from Epic (via Citrix) into REDCap. Nothing leaves your computer.
+
+Current version is an early build. See DEVELOPMENT_STATUS.md for what works today.
+
+## Download for Mac
+
+**Download link:** https://github.com/drewzyy/claude-review/releases/latest
+
+You need to be signed in to GitHub if this repo is private.
+
+1. Open the link above.
+2. Under **Assets**, click the file ending in `.dmg` (for example `ChartPilot_0.1.0_universal.dmg`). Works on Apple Silicon (M1, M2, M3) and Intel.
+3. Open the downloaded `.dmg` and drag **ChartPilot** into **Applications**.
+4. Open ChartPilot from Applications.
+5. If macOS says it "cannot be opened" or "can't verify the developer": open **System Settings > Privacy & Security**, scroll down, click **Open Anyway**, then confirm.
+6. If macOS says the app "is damaged": open **Terminal** and run this, then open the app again:
+   ```
+   xattr -dr com.apple.quarantine /Applications/ChartPilot.app
+   ```
+   This happens because the app is not yet signed with an Apple Developer certificate. It is not actually damaged.
+7. The app opens to a **Setup** checklist. Follow it.
+
+## Build it yourself
+
+Needs Node 22 and Rust.
+```
+npm install
+npm test
+npm run tauri dev      # run in development
+npm run tauri build    # build the .app and .dmg
+```
+
+A new Mac build is made automatically by GitHub Actions (`.github/workflows/release-mac.yml`) when app code changes, or manually from the Actions tab with "Run workflow". To publish a new release, bump `version` in `src-tauri/tauri.conf.json` first.
