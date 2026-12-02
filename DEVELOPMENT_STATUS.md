@@ -11,14 +11,17 @@
 - Field value validation (verification layer 5): choice codes, checkbox subsets, integer, number, fixed decimals (refuses to round), min/max, dates and datetimes in the field's display format. `today`/`now` bounds are flagged, not checked.
 - Timestamp parsing for Epic formats without timezone drift; rejects 2-digit years unless a pivot is configured; never invents a time; explicit window boundaries.
 - Transfusion reconciliation: seven statuses, orders and issues never counted, dedupe by unit number across sources, un-numbered entries flagged as possible duplicates (never merged), no mL conversion unless the protocol gives one, numeric total left blank whenever anything is uncertain.
-- Unit tests (vitest), 28 passing. Mac universal .dmg built by GitHub Actions.
+- Registry engine (CSV, TSV): match by study ID (MRN/DOB refused unless approved), duplicate-row detection, change preview (fill, same, mismatch), approved columns only, no overwrite without permission, save verification that nothing else moved.
+- Cross-field checks (verification layer 7): hidden fields with values, empty required fields, sums, date order.
+- Learning rules: versioned, rollback, approval required, success/fail/correction stats, "learned" needs approval plus repeated success, rejects rule text that looks like an identifier.
+- Unit tests (vitest), 36 passing. Mac universal .dmg built by GitHub Actions.
 
 ## Not built yet
 Every other section in the sidebar says "Not built yet". In milestone order:
 - M1 remainder: encrypted SQLite storage, inactivity lock, audit log, resource monitor.
 - M3 screen intelligence: screen capture, Apple Vision OCR, Accessibility API reading.
 - M4 automation: input control, orange overlay, TAKEOVER and STOP with global hotkeys.
-- M5 training (10 patients), M6 wiring engines to real screen text (engines exist, no chart input yet), M7 registry and Obsidian, M8 hardening.
+- M5 training (10 patients), M6 wiring engines to real screen text (engines exist, no chart input yet), M7 XLSX support, registry file backup and write, Obsidian export, M8 hardening.
 - Signed and notarized builds, signed in-app updater.
 - Windows adapter, Chrome extension.
 
