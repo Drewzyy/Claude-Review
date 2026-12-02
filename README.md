@@ -32,4 +32,4 @@ npm run tauri dev      # run in development
 npm run tauri build    # build the .app and .dmg
 ```
 
-A new Mac build is made automatically by GitHub Actions (`.github/workflows/release-mac.yml`) when app code changes, or manually from the Actions tab with "Run workflow". To publish a new release, bump `version` in `src-tauri/tauri.conf.json` first.
+A new Mac build is made automatically by GitHub Actions (`.github/workflows/release-mac.yml`) when the version changes, or manually from the Actions tab with "Run workflow". The Mac build runs only when `version` in `src-tauri/tauri.conf.json` changes (or when started by hand). Bump it in `package.json` and `src-tauri/Cargo.toml` too.

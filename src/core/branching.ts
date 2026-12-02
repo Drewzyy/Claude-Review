@@ -2,7 +2,7 @@
 // Values: record of variable -> string; checkboxes stored as "var___code" = "1"/"0".
 // Unknown syntax throws, so callers treat the field as "visibility unknown" rather than guessing.
 export type Record_ = Record<string, string>;
-type Tok = { t: "var" | "str" | "num" | "op" | "lp" | "rp" | "and" | "or" | "not"; v: string };
+type Tok = { chk?: boolean; t: "var" | "str" | "num" | "op" | "lp" | "rp" | "and" | "or" | "not"; v: string };
 
 function lex(src: string): Tok[] {
   const out: Tok[] = []; let i = 0;
@@ -15,7 +15,7 @@ function lex(src: string): Tok[] {
       // [event][var] smart variable: keep last segment
       while (src[i] === "[") { const k = src.indexOf("]", i); name = src.slice(i + 1, k).trim(); i = k + 1; }
       const m = name.match(/^(\w+)\((\w+)\)$/);
-      out.push({ t: "var", v: m ? `${m[1]}___${m[2]}` : name }); continue;
+      out.push({ t: "var", v: m ? `${m[1]}___${m[2]}` : name, chk: !!m }); continue;
     }
     if (c === "'" || c === '"') {
       const j = src.indexOf(c, i + 1); if (j < 0) throw new Error("Unclosed string");
@@ -53,7 +53,7 @@ export function evaluateBranching(logic: string, rec: Record_): boolean {
   };
   const operand = (): string => {
     const k = toks[p++]; if (!k) throw new Error("Unexpected end");
-    if (k.t === "var") return rec[k.v] ?? "";
+    if (k.t === "var") return rec[k.v] ?? (k.chk ? "0" : ""); // unchecked box = "0" in REDCap
     if (k.t === "str" || k.t === "num") return k.v;
     throw new Error(`Expected value, got ${k.v}`);
   };

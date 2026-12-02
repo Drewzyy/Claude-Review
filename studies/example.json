@@ -1,0 +1,18 @@
+{
+  "name": "Example (synthetic)",
+  "protocolNote": "Synthetic example only. COBTT rules must come from its imported protocol, not from this file.",
+  "sourceRank": ["bloodbank", "anesthesia_mar", "transfusion_flowsheet", "nursing_note", "discharge_summary"],
+  "fields": [
+    { "variable": "arrival_lactate", "primary": ["labs"], "secondary": ["abg", "poc_istat"],
+      "terms": ["lactate", "lactic acid"], "exclude": ["order only"],
+      "window": { "anchor": "arrival", "startMin": 0, "endMin": 240 }, "verify": ["collection time not order time", "units mmol/L"] },
+    { "variable": "txa_given", "primary": ["mar"], "secondary": ["anesthesia_mar", "ed_note"], "terms": ["TXA", "tranexamic"],
+      "absenceMeansNo": { "value": "0", "requiresSearched": ["mar", "anesthesia_mar"] } }
+  ],
+  "transfusion": {
+    "products": { "RBC": ["PRBC", "RBC", "red cells", "packed red"], "FFP": ["FFP", "plasma"], "PLT": ["platelets", "plt"], "CRYO": ["cryo", "cryoprecipitate"], "WB": ["whole blood"] },
+    "confirmingSources": ["bloodbank", "transfusion_flowsheet"],
+    "countDocumentedUnconfirmed": false,
+    "duplicateWindowMin": 30
+  }
+}

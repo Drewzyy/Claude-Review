@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/intelligent-davinci-9bzdog, main]
-    paths: [src/**, src-tauri/**, package.json, .github/workflows/release-mac.yml]
+    paths: [src-tauri/tauri.conf.json]  # builds only when the version changes
 permissions:
   contents: write
 jobs:

@@ -12,7 +12,7 @@ export default function App() {
   return (
     <div className="app">
       <aside>
-        <div className="brand">ChartPilot <span className="ver">0.1</span></div>
+        <div className="brand">ChartPilot <span className="ver">0.2</span></div>
         {NAV.map((n) => <button key={n} className={n === page ? "nav on" : "nav"} onClick={() => setPage(n)}>{n}</button>)}
         <div className="local"><span className="dot" /> Local only. No network.</div>
       </aside>

@@ -40,6 +40,7 @@ describe("branching", () => {
     expect(evaluateBranching("[txa] = '1'", {})).toBe(false);
     expect(evaluateBranching("[txa] = '1'", { txa: "1" })).toBe(true);
     expect(evaluateBranching("[products(2)] = '1'", { products___2: "1" })).toBe(true);
+    expect(evaluateBranching("[products(2)] = '0'", {})).toBe(true);
   });
   it("and/or/parens/not/numeric", () => {
     const r = { a: "1", b: "0", age: "17" };
