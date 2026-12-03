@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "ChartPilot",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "identifier": "org.chartpilot.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -49,7 +49,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEUzNjIxOEM2QkI1NzYzMzMKUldRelkxZTd4aGhpNHdyc2k4a1VsUzlFaHNLUndSTktEb3d1RjdlSmRidkhrdXJ5YkVFSnhYY0oK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk3ODQyMEFERkI4RUEyNTcKUldSWG9vNzdyU0NFbDVDdlBndEFTUXJoTXFYaWpzNHlVNmgwUDhpZVJwd0c4Ri83S3hFMDdhYjIK",
       "endpoints": [
         "https://github.com/Drewzyy/Claude-Review/releases/latest/download/latest.json"
       ]
