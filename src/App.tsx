@@ -1,3 +1,5 @@
+import { TrackerPage, TrackerImport } from "./Tracker";
+import { Tracker, emptyTracker } from "./core/tracker";
 import { useEffect, useMemo, useState } from "react";
 import { parseDictionary, Dictionary, RedcapField } from "./core/redcap";
 import { visibility } from "./core/branching";
@@ -13,7 +15,7 @@ import { Routes } from "./Auto";
 import { RuleSet, empty as emptyRules, propose, record } from "./core/learning";
 
 interface StudyCfg { dict: Dictionary | null; rules: Study; learning?: RuleSet; registry?: RegCfg; routes?: Route[] }
-interface Vault { studies: Record<string, StudyCfg>; active: string; reviews: Record<string, ReviewState>; current: string; activity?: { t: string; what: string }[]; obsidian?: string }
+interface Vault { studies: Record<string, StudyCfg>; active: string; reviews: Record<string, ReviewState>; current: string; activity?: { t: string; what: string }[]; obsidian?: string; tracker?: Tracker }
 const VKEY = "cp.vault";
 const emptyVault = (): Vault => ({ studies: {}, active: "", reviews: {}, current: "" });
 // v0.4 saved one dict at top level: move it into a study
@@ -21,7 +23,7 @@ const cleanAll = (v: Vault): Vault => ({ ...v, studies: Object.fromEntries(Objec
 const migrate = (x: any): Vault => x.studies ? cleanAll({ ...emptyVault(), ...x })
   : { ...emptyVault(), reviews: x.reviews ?? {}, studies: x.dict ? { "My study": { dict: x.dict, rules: cleanRules(x.study, exampleStudy) } } : {}, active: x.dict ? "My study" : "" };
 
-const NAV = ["Dashboard", "Setup", "REDCap Configuration", "Start Review", "Training Center", "Patient Registry",
+const NAV = ["Research Tracker", "Dashboard", "Setup", "REDCap Configuration", "Start Review", "Training Center", "Patient Registry",
   "Obsidian Integration", "Activity History", "Settings"] as const;
 type Page = (typeof NAV)[number];
 
@@ -56,6 +58,7 @@ export default function App() {
   });
   const studyReviews = Object.entries(v.reviews).filter(([k]) => k.startsWith(v.active + "/")).map(([, r]) => r);
   const newStudy = () => { const n = prompt("Study name (e.g. COBTT)")?.trim(); if (n) setV((x) => ({ ...x, active: n, current: "", studies: x.studies[n] ? x.studies : { ...x.studies, [n]: { dict: null, rules: exampleStudy } } })); };
+  const setT = (f: (t: Tracker) => Tracker) => setV((x) => ({ ...x, tracker: f(x.tracker ?? emptyTracker()) }));
   const r = v.reviews[v.current];
   const setR = (f: (r: ReviewState) => ReviewState) => setV((x) => ({ ...x, reviews: { ...x.reviews, [x.current]: { ...f(x.reviews[x.current]), updated: new Date().toISOString() } } }));
   return (
@@ -83,7 +86,8 @@ export default function App() {
         {page === "Start Review" && (r ? <><button className="pill" onClick={() => setV((x) => ({ ...x, current: "" }))}>All reviews</button>
           <Review dict={dict} study={cfg?.rules ?? exampleStudy} setStudy={(rules) => setCfg((c) => ({ ...c, rules }))} r={r} setR={setR} rules={rules} learn={learn} log={log} routes={cfg?.routes ?? []} /></>
           : <Reviews v={v} setV={setV} dict={dict} />)}
-        {page === "Settings" && <Settings />}
+        {page === "Research Tracker" && <TrackerPage t={v.tracker ?? emptyTracker()} setT={setT} studies={Object.keys(v.studies)} />}
+        {page === "Settings" && <><Settings /><TrackerImport t={v.tracker ?? emptyTracker()} setT={setT} /></>}
         {page === "Training Center" && <><Training rules={rules} setRules={setRules} reviews={studyReviews} dict={dict} />
           {cfg && <Routes routes={cfg.routes ?? []} setRoutes={(routes) => setCfg((c) => ({ ...c, routes }))} />}</>}
         {page === "Activity History" && <Activity items={v.activity ?? []} />}

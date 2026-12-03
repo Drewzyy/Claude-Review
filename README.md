@@ -67,3 +67,9 @@ npm run tauri build    # build the .app and .dmg
 ```
 
 A new Mac build is made automatically by GitHub Actions (`.github/workflows/release-mac.yml`) when the version changes, or manually from the Actions tab with "Run workflow". The Mac build runs only when `version` in `src-tauri/tauri.conf.json` changes (or when started by hand). Bump it in `package.json` and `src-tauri/Cargo.toml` too.
+
+## Research Tracker (0.8.0)
+- Research Tracker in the sidebar shows every project as a card with its stage and IRB, DUA and REDCap status, plus Must email and Waiting on lists.
+- Open a project and type or dictate in the Update box. Read update shows what it understood (statuses, stage, people to email or waiting on). Untick anything wrong, then Apply. The text is always saved to the project history.
+- The engine is keyword matching on your Mac. Nothing is sent anywhere.
+- Import an old tracker in Settings: drop its backup .json (best) or saved .html page. Must email and Waiting lists are not in those files, so add them again.

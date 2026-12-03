@@ -40,3 +40,15 @@ html.clear,html.clear body,html.clear #root{background:transparent!important}
 .takeover{background:#3b82f6;color:#fff;border:0;border-radius:6px;padding:7px 12px;font-weight:700;cursor:pointer;flex:1}
 .control .stop{flex:1}
 .bar{height:6px;background:var(--s2);border-radius:3px;overflow:hidden;margin:6px 0}.bar div{height:100%;background:var(--a)}
+.bubbles{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin:12px 0}
+.bubble{background:var(--s1,#161a22);border:1px solid var(--b);border-radius:16px;padding:14px;cursor:pointer;display:flex;flex-direction:column;gap:6px}.bubble:hover{border-color:var(--a)}
+.btitle{font-weight:600}.clip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trail{display:flex;gap:3px}.tn{flex:1;height:6px;border-radius:3px;background:var(--s2)}.tn.done{background:#3a7a5a}.tn.cur{background:var(--a)}
+.trail.big .tn{height:auto;padding:6px 2px;font-size:10px;text-align:center;cursor:pointer;color:var(--m)}.trail.big .tn.cur{color:#0b0d12;font-weight:600}.trail.big .tn.done{color:#dfe}
+.tpills{display:flex;flex-wrap:wrap;gap:4px}.tpill{font-size:10px;padding:2px 7px;border-radius:10px;border:1px solid var(--b);color:var(--m)}.tpill.ok{border-color:#3a7a5a;color:#7fd1a5}.tpill.wait{border-color:#8a6d2a;color:#e0b85a}
+.tcols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.trow{display:flex;gap:8px;align-items:flex-start;padding:4px 0}.trow.late{color:#ff8a80}.trow.warn{color:#e0b85a}
+.tadd{display:flex;gap:4px;margin-top:6px}.tadd input{min-width:0;flex:1}
+.tupdate textarea,.card textarea{width:100%;box-sizing:border-box}.tprev{margin-top:8px;border-top:1px solid var(--b);padding-top:8px}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}.tf{display:flex;flex-direction:column;font-size:11px;color:var(--m);gap:2px}
+.tlog{padding:4px 0;border-bottom:1px solid var(--b)}.drop{border:2px dashed var(--b);border-radius:12px;padding:18px;text-align:center;color:var(--m);display:flex;flex-direction:column;gap:8px}.drop.over{border-color:var(--a);color:var(--t)}
+.tcols>*{min-width:0}.tadd input[type=date]{flex:0 0 120px}
