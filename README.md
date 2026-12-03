@@ -22,6 +22,27 @@ You need to be signed in to GitHub if this repo is private.
    This happens because the app is not yet signed with an Apple Developer certificate. It is not actually damaged.
 7. The app opens to a **Setup** checklist. Follow it.
 
+## Install the Chrome extension (fills REDCap)
+
+1. On the same download page, click `ChartPilot-Chrome-Extension.zip` and unzip it.
+2. In Chrome, go to `chrome://extensions`.
+3. Turn on **Developer mode** (top right).
+4. Click **Load unpacked** and pick the unzipped folder.
+5. Click the puzzle icon in the toolbar and pin ChartPilot.
+
+## How to do a chart review
+
+1. In ChartPilot, load your REDCap data dictionary (REDCap Configuration).
+2. Open **Start Review** and pick the form (instrument).
+3. Work through the fields with Epic open. For each one, enter the value, source, time, and where you searched, or mark it Not found, Not documented, Unverified or Conflict. Fields that depend on other answers appear on their own, like REDCap.
+4. Paste chart text into the Chart text box to find lines matching the study's search terms.
+5. Log blood products on the **Transfusion** tab to get reconciled counts for the time window.
+6. On **Report**, click **Copy fill data**.
+7. Open the REDCap form in Chrome, click the ChartPilot extension, paste, click **Fill and verify**.
+8. Check the form yourself and save in REDCap. ChartPilot never saves or submits.
+
+Nothing you enter in a review is saved to disk. Closing the app clears it.
+
 ## Build it yourself
 
 Needs Node 22 and Rust.

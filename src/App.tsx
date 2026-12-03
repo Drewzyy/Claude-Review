@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { parseDictionary, Dictionary, RedcapField } from "./core/redcap";
 import { visibility } from "./core/branching";
+import Review from "./Review";
 
 const NAV = ["Dashboard", "Setup", "REDCap Configuration", "Start Review", "Training Center", "Patient Registry",
   "Learning Center", "Obsidian Integration", "Activity History", "Settings"] as const;
@@ -12,7 +13,7 @@ export default function App() {
   return (
     <div className="app">
       <aside>
-        <div className="brand">ChartPilot <span className="ver">0.2</span></div>
+        <div className="brand">ChartPilot <span className="ver">0.3</span></div>
         {NAV.map((n) => <button key={n} className={n === page ? "nav on" : "nav"} onClick={() => setPage(n)}>{n}</button>)}
         <div className="local"><span className="dot" /> Local only. No network.</div>
       </aside>
@@ -20,7 +21,8 @@ export default function App() {
         {page === "Dashboard" && <Dashboard dict={dict} go={setPage} />}
         {page === "Setup" && <Setup done={() => { localStorage.setItem("cp.setupDone", "1"); setPage("Dashboard"); }} />}
         {page === "REDCap Configuration" && <RedcapConfig dict={dict} setDict={setDict} />}
-        {!["Dashboard", "Setup", "REDCap Configuration"].includes(page) && <NotBuilt name={page} />}
+        {page === "Start Review" && <Review dict={dict} />}
+        {!["Dashboard", "Setup", "REDCap Configuration", "Start Review"].includes(page) && <NotBuilt name={page} />}
       </main>
     </div>
   );
@@ -38,7 +40,7 @@ function Dashboard({ dict, go }: { dict: Dictionary | null; go: (p: Page) => voi
     </div>
     <div className="card">
       <h2>Next step</h2>
-      {dict ? <p>Dictionary loaded. Automation, training and abstraction are not built yet. See DEVELOPMENT_STATUS.md.</p>
+      {dict ? <p>Dictionary loaded. <button className="primary" onClick={() => go("Start Review")}>Start review</button></p>
         : <p>Load your REDCap data dictionary to start. <button className="primary" onClick={() => go("REDCap Configuration")}>Load dictionary</button></p>}
     </div>
   </>);
@@ -51,6 +53,7 @@ const STEPS = [
   ["Check your institution's rules", "Confirm screen capture and input automation are allowed on this computer and in your Citrix session. ChartPilot will not try to get around blocks."],
   ["Export your REDCap data dictionary", "In REDCap: Project Setup > Data Dictionary > Download the current Data Dictionary (CSV). It contains field definitions only, no patient data."],
   ["Load it", "Open REDCap Configuration here and choose that CSV."],
+  ["Install the Chrome extension", "From the download page get ChartPilot-Chrome-Extension.zip and unzip it. In Chrome go to chrome://extensions, turn on Developer mode (top right), click Load unpacked, and pick the unzipped folder. Pin it from the puzzle icon."],
 ] as const;
 
 function Setup({ done }: { done: () => void }) {

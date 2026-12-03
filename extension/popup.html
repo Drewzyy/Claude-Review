@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{width:380px;margin:0;padding:12px;background:#151619;color:#e6e7ea;font:12px -apple-system,sans-serif}
+textarea{width:100%;height:90px;background:#24262b;color:#e6e7ea;border:1px solid #2e3036;border-radius:5px;font:11px Menlo,monospace}
+button{background:#7aa2ff;color:#0b0d12;border:0;border-radius:6px;padding:6px 12px;font-weight:600;cursor:pointer;margin-top:6px}
+.ok{color:#4cc38a}.bad{color:#ff6b6b}.warn{color:#ff9a3c}.m{color:#8b8f98}div.r{padding:2px 0;border-bottom:1px solid #2e3036}
+</style></head><body>
+<b>ChartPilot REDCap Filler</b>
+<p class="m">Open the REDCap form, paste the fill data from ChartPilot (Review &gt; Report &gt; Copy fill data), click Fill. Check the form yourself, then save in REDCap.</p>
+<textarea id="d" placeholder='{"txa":{"type":"yesno","value":"1"}}'></textarea>
+<label class="m"><input type="checkbox" id="ow"> Overwrite fields that already have a different value</label><br>
+<button id="go">Fill and verify</button>
+<div id="out"></div>
+<script src="popup.js"></script>
+</body></html>

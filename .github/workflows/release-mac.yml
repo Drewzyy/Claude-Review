@@ -28,3 +28,9 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin
+      - name: Attach Chrome extension
+        env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+        run: |
+          V=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          (cd extension && zip -r ../ChartPilot-Chrome-Extension.zip .)
+          gh release upload "v$V" ChartPilot-Chrome-Extension.zip --clobber

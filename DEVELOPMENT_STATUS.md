@@ -1,6 +1,9 @@
 # Development Status
 
-## Works now (v0.2.0)
+## Works now (v0.3.0)
+- Review workspace: per-form fields with live branching, value checks, evidence (source, time, searched locations, excerpt), five states, search strategy panel, chart-text term search, transfusion log with reconciled counts, report with counts, CSV export (excerpts off by default), REDCap fill data.
+- Chrome extension: fills text, dropdown, radio, yes/no and checkbox fields, re-reads each to verify, handles fields revealed by branching, refuses to overwrite existing values unless allowed, never saves. Tested against a mock REDCap form in Chromium, not yet a live REDCap instance.
+
 - Tauri v2 + React + TypeScript desktop shell, dark UI, sidebar for all planned sections.
 - In-app Setup checklist (macOS permissions, institutional check, dictionary export).
 - REDCap data dictionary import: CSV parsing, all field types, choices, validation, required, identifier flags, warnings for duplicates and missing choices.
@@ -29,5 +32,6 @@ Every other section in the sidebar says "Not built yet". In milestone order:
 - App is unsigned, so macOS Gatekeeper warns on first open (see README).
 - Branching functions (`datediff`, `sum`, `if`, smart variables beyond event prefix) are not evaluated yet.
 
-- Engines have no UI yet. They run in tests only.
+- Review data is in memory only (no encrypted storage yet), so an unfinished review is lost when the app closes.
+- Chart reading is manual (you look at Epic, or paste copied text). No screen capture or OCR yet.
 - Mac builds run only when the version in `src-tauri/tauri.conf.json` changes. Tests run on every push.
