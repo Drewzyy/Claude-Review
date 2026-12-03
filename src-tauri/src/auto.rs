@@ -16,11 +16,19 @@ pub fn halt(app: &AppHandle, why: &str) {
 #[cfg(target_os = "macos")]
 mod mac {
     use core_graphics::display::CGDisplay;
-    use core_graphics::event::{CGEvent, CGEventTapLocation, CGEventType, CGMouseButton, ScrollEventUnit};
+    use core_graphics::event::{CGEvent, CGEventTapLocation, CGEventType, CGMouseButton};
+    use std::ffi::c_void;
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
     use core_graphics::geometry::CGPoint;
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" { fn AXIsProcessTrusted() -> bool; }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventCreateScrollWheelEvent(source: *const c_void, units: u32, wheel_count: u32, wheel1: i32, ...) -> *mut c_void;
+        fn CGEventPost(tap: u32, event: *mut c_void);
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" { fn CFRelease(cf: *const c_void); }
     pub fn trusted() -> bool { unsafe { AXIsProcessTrusted() } }
     fn src() -> Result<CGEventSource, String> { CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|_| "no event source".to_string()) }
     pub fn point(xn: f64, yn: f64) -> CGPoint {
@@ -38,8 +46,12 @@ mod mac {
         Ok(())
     }
     pub fn post_scroll(lines: i32) -> Result<(), String> {
-        let e = CGEvent::new_scroll_event(src()?, ScrollEventUnit::LINE, 1, lines, 0, 0).map_err(|_| "scroll event failed".to_string())?;
-        e.post(CGEventTapLocation::HID);
+        unsafe {
+            let e = CGEventCreateScrollWheelEvent(std::ptr::null(), 1 /* line units */, 1, lines);
+            if e.is_null() { return Err("scroll event failed".into()); }
+            CGEventPost(0 /* HID tap */, e);
+            CFRelease(e);
+        }
         Ok(())
     }
     pub use core_graphics::event::CGEventType as T;
