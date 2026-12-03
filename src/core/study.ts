@@ -32,3 +32,8 @@ export function resolveAbsence(s: FieldStrategy, searched: string[]): FieldResul
   return { variable: s.variable, state: "NOT_FOUND", evidence: [], searched,
     reason: a ? `Not searched yet: ${missing.join(", ")}` : "Not found; study has no absence rule, left blank" };
 }
+
+/** Older versions saved a synthetic example rule set into every study; replace it with empty rules. */
+export function cleanRules(r: Study | undefined, empty: Study): Study {
+  return !r || r.name === "Example (synthetic)" ? empty : r;
+}

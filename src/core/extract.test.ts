@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { groupRows, parseOcrOutput, findCandidates } from "./extract";
+import { groupRows, parseOcrOutput, findCandidates, toNorm, excludeRects } from "./extract";
 import { RedcapField } from "./redcap";
 const F = (o: Partial<RedcapField>): RedcapField => ({ variable: "x", form: "f", section: "", type: "text", label: "", choices: [], note: "", validation: "", min: "", max: "", identifier: false, branching: "", required: false, ...o });
 
@@ -11,7 +11,7 @@ describe("ocr rows", () => {
     ])).toEqual(["Header", "Lactate | 4.1 mmol/L"]);
   });
   it("parses sidecar output", () => {
-    const r = parseOcrOutput("0.5\t0.1\t0.02\t0.9\tLactate\n0.5\t0.5\t0.02\t0.3\t2.2\n");
+    const r = parseOcrOutput("0.5\t0.1\t0.02\t0.9\t0.1\tLactate\n0.5\t0.5\t0.02\t0.3\t0.05\t2.2\n");
     expect(r.rows).toEqual(["Lactate | 2.2"]); expect(r.lowConf).toBe(1);
   });
 });
@@ -35,4 +35,17 @@ describe("candidates", () => {
     expect(findCandidates(["Arrival 12/01/2026 1432"], F({ validation: "datetime_mdy" }), { ...s, terms: ["arrival"] })[0].value).toBe("12/01/2026 1432");
   });
   it("no terms, no guesses", () => { expect(findCandidates(lines, F({}), undefined)).toEqual([]); });
+});
+
+describe("ignore ChartPilot's own window", () => {
+  it("normalizes and filters by box center (Vision y is bottom-up)", () => {
+    const r = toNorm({ x: 1920, y: 0, w: 960, h: 1080 }, { x: 0, y: 0, w: 3840, h: 2160 }); // right half, top half
+    expect(r).toEqual({ x: 0.5, y: 0, w: 0.25, h: 0.5 });
+    const kept = excludeRects([
+      { y: 0.9, x: 0.55, w: 0.1, h: 0.02, conf: 1, text: "inside (top area)" },
+      { y: 0.2, x: 0.55, w: 0.1, h: 0.02, conf: 1, text: "below window" },
+      { y: 0.9, x: 0.1, w: 0.1, h: 0.02, conf: 1, text: "left of window" },
+    ], [r]);
+    expect(kept.map((o) => o.text)).toEqual(["below window", "left of window"]);
+  });
 });

@@ -12,7 +12,7 @@ export default function UpdateButton() {
       const { check } = await import("@tauri-apps/plugin-updater");
       const u = await check();
       if (!u) { alert(`You are on the latest version (${__APP_VERSION__}).`); return; }
-      if (!confirm(`Version ${u.version} is available.\n\n${u.body ?? ""}\n\nDownload, install and restart now? Your saved reviews are kept.`)) return;
+      if (!confirm(`Version ${u.version} is available.\n\n${u.body ?? ""}\n\nDownload, install and restart now? Your saved reviews are kept.\n\nAfter updating, macOS may need Screen Recording and Accessibility turned on again for ChartPilot (remove it from each list and add it back).`)) return;
       await u.downloadAndInstall(); // signature is verified before install
       const { relaunch } = await import("@tauri-apps/plugin-process");
       await relaunch();

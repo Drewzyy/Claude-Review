@@ -4,7 +4,7 @@ import { validateValue } from "./validate";
 import { RedcapField } from "./redcap";
 import { reconcile, TxEvent, canonicalProduct } from "./transfusion";
 import { resolveAbsence, Study } from "./study";
-import study from "../../studies/example.json";
+import study from "./fixture_study.json";
 
 const S = study as Study, R = S.transfusion!;
 const T = (s: string) => parseStamp(s)!;
@@ -120,4 +120,13 @@ describe("transfusion", () => {
     expect(run([e({ unitNumber: "W1", start: T("2026-12-01 11:00") }), e({ kind: "returned", unitNumber: "W1" })]).units[0].status).toBe("CONFLICT");
   });
   it("no evidence => null, not zero", () => { const t = tot([]); expect(t.found).toBe(false); expect(t.count).toBeNull(); });
+});
+import { cleanRules } from "./study";
+import def from "../../studies/default.json";
+describe("migration", () => {
+  it("drops the old synthetic example rules, keeps real ones", () => {
+    expect(cleanRules(S, def as Study).fields).toEqual([]);
+    const real = { ...S, name: "COBTT v2" };
+    expect(cleanRules(real, def as Study)).toBe(real);
+  });
 });

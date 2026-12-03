@@ -8,9 +8,19 @@ import type { ReviewState } from "./Review";
 
 const tauri = () => "__TAURI_INTERNALS__" in window;
 const invoke = async <T,>(cmd: string, args: object) => (await import("@tauri-apps/api/core")).invoke<T>(cmd, args as Record<string, unknown>);
-const pick = async (directory: boolean) => (await import("@tauri-apps/plugin-dialog")).open({ directory, multiple: false, filters: directory ? undefined : [{ name: "Spreadsheet", extensions: ["csv", "tsv", "txt"] }] }) as Promise<string | null>;
+const pick = async (directory: boolean) => (await import("@tauri-apps/plugin-dialog")).open({ directory, multiple: false, filters: directory ? undefined : [{ name: "Spreadsheet", extensions: ["csv", "tsv", "txt", "xlsx", "xls"] }] }) as Promise<string | null>;
 
-export function Training({ rules, setRules }: { rules: RuleSet; setRules: (r: RuleSet) => void }) {
+export function Training({ rules, setRules, reviews, dict }: { rules: RuleSet; setRules: (r: RuleSet) => void; reviews: ReviewState[]; dict: Dictionary | null }) {
+  // a practice patient counts once most of its form is resolved
+  const done = reviews.filter((r) => { const n = Object.values(r.entries).filter((e) => e.state).length; return n >= 3; });
+  const vars = dict?.fields.filter((f) => !["descriptive", "calc", "file", "sql"].includes(f.type)) ?? [];
+  const summary = vars.map((f) => {
+    const rs = rules.rules.filter((r) => r.variable === f.variable);
+    const seen = done.filter((r) => r.entries[f.variable]?.state).length;
+    const manual = done.filter((r) => r.entries[f.variable]?.state && !r.entries[f.variable]?.excerpt).length;
+    const status = rs.some((r) => isLearned(r)) ? "learned" : seen && manual === seen ? "entered by hand every time" : rs.length ? "needs more examples" : seen ? "no location recorded" : "not seen yet";
+    return { v: f.variable, status, seen };
+  });
   const byVar = [...new Set(rules.rules.map((r) => r.variable))];
   const learned = rules.rules.filter((r) => isLearned(r)).length;
   return <><h1>Training Center</h1>
@@ -18,6 +28,13 @@ export function Training({ rules, setRules }: { rules: RuleSet; setRules: (r: Ru
       ChartPilot learns where you find each field. In Review, type where you are in Epic, then click <b>Use</b> on a suggestion: that place is recorded.
       Approve a place to have it shown first next time. A place counts as learned after you approve it and it works on at least 3 patients with few corrections.
       Only locations and search words are stored, never patient answers.
+    </div>
+    <div className="card">
+      <h2>Practice patients: {Math.min(done.length, 10)} of 10</h2>
+      <div className="bar"><div style={{ width: `${Math.min(done.length, 10) * 10}%` }} /></div>
+      <p className="muted small">Ten is a starting point, not proof of reliability. Keep checking suggestions after training.</p>
+      {done.length >= 1 && <details open={done.length >= 10}><summary className="small">Summary by field</summary>
+        <table><tbody>{summary.map((x) => <tr key={x.v}><td className="mono">{x.v}</td><td className={x.status === "learned" ? "ok" : x.status === "not seen yet" ? "muted" : "warn"}>{x.status}</td><td className="muted small">in {x.seen} patient(s)</td></tr>)}</tbody></table></details>}
     </div>
     <div className="stats"><div className="stat"><div className="k">Fields with a known place</div><div className="v">{byVar.length}</div></div>
       <div className="stat"><div className="k">Places learned</div><div className="v">{learned}</div></div>
@@ -50,8 +67,14 @@ export function RegistryPage({ dict, reviews, cfg, setCfg, log }: { dict: Dictio
   const [reg, setReg] = useState<Registry | null>(null), [err, setErr] = useState(""), [msg, setMsg] = useState("");
   const [rid, setRid] = useState(""), [prev, setPrev] = useState<{ row: number; changes: Change[]; errors: string[] } | null>(null);
   const [allowId, setAllowId] = useState(false);
+  const isX = (p: string) => /\.xlsx?$/i.test(p);
+  const readAny = async (path: string) => {
+    if (!isX(path)) return invoke<string>("read_text", { path });
+    const X = await import("xlsx"); const wb = X.read(await invoke<string>("read_b64", { path }), { type: "base64" });
+    return X.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]], { blankrows: false });
+  };
   const load = async (path = cfg.path) => {
-    try { setErr(""); const r = parseRegistry(await invoke<string>("read_text", { path })); setReg(r); setCfg({ ...cfg, path, idCol: cfg.idCol || r.headers[0] }); }
+    try { setErr(""); const r = parseRegistry(await readAny(path), isX(path) ? "," : undefined); setReg(r); setCfg({ ...cfg, path, idCol: cfg.idCol || r.headers[0] }); }
     catch (e) { setErr(String(e)); }
   };
   if (!tauri()) return <><h1>Patient Registry</h1><div className="card">Works in the installed Mac app.</div></>;
@@ -71,16 +94,24 @@ export function RegistryPage({ dict, reviews, cfg, setCfg, log }: { dict: Dictio
     if (!reg || !prev) return;
     const next = applyChanges(reg, prev.row, prev.changes), text = serialize(next);
     try {
-      const bak = await invoke<string>("write_text", { path: cfg.path, content: text, backup: true });
-      const problems = verifySaved(reg, await invoke<string>("read_text", { path: cfg.path }), prev.row, prev.changes);
-      if (problems.length) setErr(`Saved file does not match: ${problems.join("; ")}. Backup: ${bak}`);
-      else { setMsg(`Saved and verified. Backup: ${bak || "none (new file)"}`); log(`Registry updated (${prev.changes.filter((c) => c.kind === "fill").length} cells)`); setReg(next); setPrev(null); }
+      let bak = "", target = cfg.path;
+      if (isX(cfg.path)) { // never rewrite the original workbook: formatting and formulas would be lost
+        const X = await import("xlsx"), ws = X.utils.aoa_to_sheet([next.headers, ...next.rows]), wb = X.utils.book_new();
+        X.utils.book_append_sheet(wb, ws, "Registry");
+        const d = new Date(), stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}${String(d.getSeconds()).padStart(2, "0")}`;
+        target = cfg.path.replace(/\.xlsx?$/i, ` (ChartPilot ${stamp}).xlsx`);
+        await invoke("write_b64", { path: target, data: X.write(wb, { type: "base64", bookType: "xlsx" }) });
+        bak = "original left unchanged";
+      } else bak = await invoke<string>("write_text", { path: cfg.path, content: text, backup: true });
+      const problems = verifySaved(reg, await readAny(target), prev.row, prev.changes);
+      if (problems.length) setErr(`Saved file does not match: ${problems.join("; ")}. ${bak}`);
+      else { setMsg(isX(cfg.path) ? `Saved and verified as a new file: ${target}. Your original workbook was not changed.` : `Saved and verified. Backup: ${bak || "none (new file)"}`); log(`Registry updated (${prev.changes.filter((c) => c.kind === "fill").length} cells)`); setReg(next); setPrev(null); }
     } catch (e) { setErr(String(e)); }
   };
   return <><h1>Patient Registry</h1>
     <div className="card row">
       <button className="primary" onClick={async () => { const p = await pick(false); if (p) load(p); }}>Choose registry file</button>
-      <span className="muted small">{cfg.path || "CSV or TSV. For Excel, use File > Save As > CSV."}</span>
+      <span className="muted small">{cfg.path || "CSV, TSV or Excel. Excel updates are saved as a new copy so your original keeps its formatting."}</span>
       {cfg.path && !reg && <button className="pill" onClick={() => load()}>Reopen</button>}
     </div>
     {err && <div className="card err">{err}</div>}{msg && <div className="card ok">{msg}</div>}

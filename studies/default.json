@@ -1,0 +1,12 @@
+{
+  "name": "No study rules loaded",
+  "protocolNote": "",
+  "sourceRank": ["bloodbank", "transfusion_flowsheet", "anesthesia_mar", "mar", "nursing_note", "procedure_note", "ed_note", "discharge_summary"],
+  "fields": [],
+  "transfusion": {
+    "products": { "RBC": ["PRBC", "RBC", "red cells", "packed red"], "FFP": ["FFP", "plasma"], "PLT": ["platelets", "plt"], "CRYO": ["cryo", "cryoprecipitate"], "WB": ["whole blood"] },
+    "confirmingSources": ["bloodbank", "transfusion_flowsheet"],
+    "countDocumentedUnconfirmed": false,
+    "duplicateWindowMin": 30
+  }
+}

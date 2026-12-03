@@ -1,0 +1,121 @@
+import { useEffect, useState } from "react";
+import { Obs, excludeRects, parseObs, Rect, toNorm } from "./core/extract";
+import { findLabel, Route, runRoute, RunResult } from "./core/navigate";
+
+const core = () => import("@tauri-apps/api/core");
+const ev = () => import("@tauri-apps/api/event");
+export const isTauri = () => "__TAURI_INTERNALS__" in window;
+export const invoke = async <T,>(cmd: string, args: object = {}) => (await core()).invoke<T>(cmd, args as Record<string, unknown>);
+
+/** Normalized rects of ChartPilot's own windows on the main display, so we never read or click ourselves. */
+export async function ownRects(): Promise<Rect[]> {
+  const { getAllWebviewWindows } = await import("@tauri-apps/api/webviewWindow");
+  const { primaryMonitor } = await import("@tauri-apps/api/window");
+  const m = await primaryMonitor(); if (!m) return [];
+  const mon = { x: m.position.x, y: m.position.y, w: m.size.width, h: m.size.height };
+  const out: Rect[] = [];
+  for (const w of await getAllWebviewWindows()) {
+    if (w.label === "overlay" || !(await w.isVisible()) || (await w.isMinimized())) continue;
+    const p = await w.outerPosition(), s = await w.outerSize();
+    out.push(toNorm({ x: p.x, y: p.y, w: s.width, h: s.height }, mon));
+  }
+  return out;
+}
+export async function readScreen(onlyIfChanged = false): Promise<Obs[] | "UNCHANGED"> {
+  const out = await invoke<string>("capture_text", { mode: "screen", onlyIfChanged });
+  if (out === "UNCHANGED") return out;
+  return excludeRects(parseObs(out), await ownRects());
+}
+
+/** Run a taught route with overlay + takeover. Resolves with what was read. */
+export async function runWithOverlay(r: Route, status: (s: string) => void): Promise<RunResult> {
+  const { listen, emit } = await ev();
+  let stopped = false;
+  const un = await listen<string>("cp-stop", () => { stopped = true; });
+  try {
+    await invoke("auto_set", { run: true });
+    await invoke("overlay", { show: true });
+    const say = (s: string) => { status(s); emit("cp-status", s); };
+    return await runRoute(r, {
+      read: async () => { const o = await readScreen(); return o === "UNCHANGED" ? [] : o; },
+      click: (x, y) => invoke("auto_click", { x, y }),
+      scroll: (lines) => invoke("auto_scroll", { lines }),
+      sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
+      stopped: () => stopped,
+      status: say,
+    });
+  } catch (e) { return { ok: false, log: [String(e)], pages: [], error: String(e) }; }
+  finally { un(); await invoke("auto_set", { run: false }).catch(() => {}); await invoke("overlay", { show: false }).catch(() => {}); }
+}
+
+export function Overlay() {
+  useEffect(() => { document.documentElement.classList.add("clear"); }, []);
+  return <div className="vignette" />; // no text: overlay must never be read as chart text
+}
+
+export function Control() {
+  const [s, setS] = useState("Starting"), [halted, setHalted] = useState("");
+  useEffect(() => {
+    let a: () => void = () => {}, b: () => void = () => {};
+    ev().then(async ({ listen }) => {
+      a = await listen<string>("cp-status", (e) => setS(e.payload));
+      b = await listen<string>("cp-stop", (e) => setHalted(e.payload));
+    });
+    return () => { a(); b(); };
+  }, []);
+  const stop = async (why: string) => { await invoke("auto_set", { run: false }); setHalted(why); };
+  return <div className="control">
+    <div className="small"><span className="dot" style={{ background: "var(--o)" }} />{halted ? "Stopped. You have control." : "ChartPilot is working"}</div>
+    <div className="muted small" style={{ minHeight: 30 }}>{halted ? "Resume from the ChartPilot window." : s}</div>
+    <div className="row" style={{ margin: 0 }}>
+      <button className="takeover" onClick={() => stop("takeover")}>TAKEOVER</button>
+      <button className="stop" onClick={() => stop("stop")}>STOP</button>
+    </div>
+    <div className="muted" style={{ fontSize: 10 }}>Cmd+Shift+. or move the mouse also stops it</div>
+  </div>;
+}
+
+/** Teach and manage routes (Training Center). */
+export function Routes({ routes, setRoutes }: { routes: Route[]; setRoutes: (r: Route[]) => void }) {
+  const [name, setName] = useState(""), [label, setLabel] = useState(""), [expectT, setExpect] = useState(""), [msg, setMsg] = useState(""), [cur, setCur] = useState(-1);
+  const [status, setStatus] = useState<[boolean, boolean, boolean] | null>(null);
+  useEffect(() => { if (isTauri()) invoke<[boolean, boolean, boolean]>("auto_status").then(setStatus).catch(() => {}); }, []);
+  const r = routes[cur];
+  const upd = (p: Partial<Route>) => setRoutes(routes.map((x, i) => (i === cur ? { ...x, ...p, approved: p.approved ?? false } : x)));
+  const addStep = async () => {
+    if (!isTauri()) return setMsg("Works in the installed Mac app.");
+    try {
+      const o = await readScreen(); if (o === "UNCHANGED") return;
+      const at = findLabel(o, label);
+      if ("error" in at) return setMsg(at.error);
+      upd({ steps: [...r.steps, { label, x: at.x, y: at.y, expect: expectT || undefined }] });
+      setMsg(`Found "${label}". Now click it yourself in Epic, then add the next step.`); setLabel(""); setExpect("");
+    } catch (e) { setMsg(String(e)); }
+  };
+  return <div className="card">
+    <h2>Navigation routes</h2>
+    <p className="muted small">Teach ChartPilot how to reach a place in Epic by naming the tabs or links to click, in order. It only clicks routes you approve, checks each step, stops if the patient banner changes, never types, and never clicks words like Sign, Order, Accept or Close.
+      Run Citrix in a window (not full screen) on your main display, with ChartPilot beside it or on another display.</p>
+    {status && <p className="small">{status[2] ? <span className="ok">Accessibility on.</span> : <span className="warn">Accessibility is off: turn on ChartPilot in System Settings &gt; Privacy &amp; Security &gt; Accessibility, then restart.</span>}{" "}
+      {status[1] ? <span className="ok">STOP hotkey Cmd+Shift+. ready.</span> : <span className="warn">STOP hotkey could not be registered. Use the STOP button or move the mouse.</span>}</p>}
+    <div className="row">
+      <select value={cur} onChange={(e) => setCur(+e.target.value)}><option value={-1}>Pick a route</option>{routes.map((x, i) => <option key={i} value={i}>{x.name}{x.approved ? "" : " (not approved)"}</option>)}</select>
+      <input placeholder="new route name, e.g. Labs" value={name} onChange={(e) => setName(e.target.value)} />
+      <button className="pill" onClick={() => { if (name.trim()) { setRoutes([...routes, { name: name.trim(), steps: [], approved: false, scrollPages: 3 }]); setCur(routes.length); setName(""); } }}>Add route</button>
+    </div>
+    {r && <>
+      <ol className="small">{r.steps.map((s, i) => <li key={i}>Click <b>{s.label}</b>{s.expect && <> then expect <b>{s.expect}</b></>} <button className="pill" onClick={() => upd({ steps: r.steps.filter((_, j) => j !== i) })}>remove</button></li>)}</ol>
+      <div className="row">
+        <input placeholder="text of the tab or link, exactly as on screen" value={label} onChange={(e) => setLabel(e.target.value)} />
+        <input placeholder="text that appears after (optional)" value={expectT} onChange={(e) => setExpect(e.target.value)} />
+        <button className="pill" disabled={!label} onClick={addStep}>Find on screen and add</button>
+      </div>
+      <div className="row">
+        <span className="small">Read</span><input style={{ width: 50 }} value={r.scrollPages} onChange={(e) => upd({ scrollPages: Math.max(0, Math.min(10, +e.target.value || 0)) })} /><span className="small">extra pages by scrolling</span>
+        <label className="small"><input type="checkbox" checked={r.approved} disabled={!r.steps.length} onChange={() => upd({ approved: !r.approved })} /> Approved to run</label>
+        <button className="pill" onClick={() => { setRoutes(routes.filter((_, i) => i !== cur)); setCur(-1); }}>Delete route</button>
+      </div>
+    </>}
+    {msg && <p className="small">{msg}</p>}
+  </div>;
+}

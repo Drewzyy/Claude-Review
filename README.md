@@ -42,6 +42,16 @@ Current version is an early build. See DEVELOPMENT_STATUS.md for what works toda
 
 Reviews save automatically, encrypted with a key kept on your Mac. Keep your Mac login password, screen lock and FileVault on, since anyone who can log into your Mac account can open the app. Pasted chart text is never saved.
 
+## Auto-find in Epic
+
+In **Training Center > Navigation routes**, add a route (for example Labs). For each tab or link you would click, type its text exactly as on screen, click **Find on screen and add**, then click it yourself in Epic. Tick **Approved to run**. In Review, pick the route and click **Auto-find in Epic**. An orange edge and a TAKEOVER / STOP panel appear. Cmd+Shift+. or moving the mouse also stops it. ChartPilot never types in Epic and never clicks Sign, Order, Accept, Close or similar.
+
+Needs Accessibility on (System Settings > Privacy & Security > Accessibility). Run Citrix in a window on your main display, not full screen.
+
+## After updating
+
+macOS may forget Screen Recording and Accessibility after an update. In both lists, remove ChartPilot with the minus button, add it back, and restart ChartPilot.
+
 ## Updating
 
 Click the circle arrow next to the version number. ChartPilot checks for a new version, asks you, installs it and restarts. Your reviews are kept. If automatic update is not available it offers to open the download page.

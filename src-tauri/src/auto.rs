@@ -1,0 +1,127 @@
+// Input automation primitives. Every posted event checks STOP first.
+// The webview decides what to click (navigate.ts); this file only moves the mouse when allowed.
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+pub static STOP: AtomicBool = AtomicBool::new(true); // stopped until a run starts
+pub static HOTKEY_OK: AtomicBool = AtomicBool::new(false);
+static LAST: Mutex<Option<(f64, f64)>> = Mutex::new(None);
+
+pub fn halt(app: &AppHandle, why: &str) {
+    STOP.store(true, Ordering::SeqCst);
+    let _ = app.emit("cp-stop", why.to_string());
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use core_graphics::display::CGDisplay;
+    use core_graphics::event::{CGEvent, CGEventTapLocation, CGEventType, CGMouseButton, ScrollEventUnit};
+    use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+    use core_graphics::geometry::CGPoint;
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" { fn AXIsProcessTrusted() -> bool; }
+    pub fn trusted() -> bool { unsafe { AXIsProcessTrusted() } }
+    fn src() -> Result<CGEventSource, String> { CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|_| "no event source".to_string()) }
+    pub fn point(xn: f64, yn: f64) -> CGPoint {
+        let b = CGDisplay::main().bounds();
+        CGPoint::new(b.origin.x + xn * b.size.width, b.origin.y + yn * b.size.height)
+    }
+    pub fn cursor() -> Result<(f64, f64), String> {
+        let e = CGEvent::new(src()?).map_err(|_| "no event".to_string())?;
+        let p = e.location();
+        Ok((p.x, p.y))
+    }
+    pub fn post_mouse(kind: CGEventType, p: CGPoint) -> Result<(), String> {
+        let e = CGEvent::new_mouse_event(src()?, kind, p, CGMouseButton::Left).map_err(|_| "mouse event failed".to_string())?;
+        e.post(CGEventTapLocation::HID);
+        Ok(())
+    }
+    pub fn post_scroll(lines: i32) -> Result<(), String> {
+        let e = CGEvent::new_scroll_event(src()?, ScrollEventUnit::LINE, 1, lines, 0, 0).map_err(|_| "scroll event failed".to_string())?;
+        e.post(CGEventTapLocation::HID);
+        Ok(())
+    }
+    pub use core_graphics::event::CGEventType as T;
+}
+
+fn guard(app: &AppHandle) -> Result<(), String> {
+    if STOP.load(Ordering::SeqCst) { return Err("stopped".into()); }
+    #[cfg(target_os = "macos")]
+    {
+        if !mac::trusted() { halt(app, "accessibility"); return Err("Turn on Accessibility for ChartPilot in System Settings > Privacy & Security, then restart ChartPilot.".into()); }
+        // user moved the mouse since our last action: treat as TAKEOVER
+        if let (Some((lx, ly)), Ok((cx, cy))) = (*LAST.lock().unwrap(), mac::cursor()) {
+            if (lx - cx).abs() > 4.0 || (ly - cy).abs() > 4.0 { halt(app, "takeover"); return Err("You moved the mouse, so ChartPilot stopped.".into()); }
+        }
+    }
+    Ok(())
+}
+
+/// Click at normalized coordinates (0..1, top-left origin) of the main display.
+#[tauri::command]
+pub async fn auto_click(app: AppHandle, x: f64, y: f64) -> Result<(), String> {
+    if !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) { return Err("click outside screen".into()); }
+    #[cfg(target_os = "macos")]
+    {
+        let p = mac::point(x, y);
+        for k in [mac::T::MouseMoved, mac::T::LeftMouseDown, mac::T::LeftMouseUp] {
+            guard(&app)?;
+            mac::post_mouse(k, p)?;
+            *LAST.lock().unwrap() = Some((p.x, p.y));
+            std::thread::sleep(std::time::Duration::from_millis(70));
+        }
+        return Ok(());
+    }
+    #[allow(unreachable_code)]
+    { let _ = &app; Err("Automation is only available on macOS".into()) }
+}
+
+#[tauri::command]
+pub async fn auto_scroll(app: AppHandle, lines: i32) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    { guard(&app)?; return mac::post_scroll(lines.clamp(-20, 20)); }
+    #[allow(unreachable_code)]
+    { let _ = (&app, lines); Err("Automation is only available on macOS".into()) }
+}
+
+/// Start (clears STOP, remembers cursor) or stop automation.
+#[tauri::command]
+pub fn auto_set(app: AppHandle, run: bool) -> Result<(), String> {
+    if run {
+        #[cfg(target_os = "macos")]
+        { if !mac::trusted() { return Err("Turn on Accessibility for ChartPilot in System Settings > Privacy & Security, then restart ChartPilot.".into()); }
+          *LAST.lock().unwrap() = mac::cursor().ok(); }
+        STOP.store(false, Ordering::SeqCst);
+    } else { halt(&app, "stop"); }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn auto_status() -> (bool, bool, bool) {
+    #[cfg(target_os = "macos")]
+    let t = mac::trusted();
+    #[cfg(not(target_os = "macos"))]
+    let t = false;
+    (STOP.load(Ordering::SeqCst), HOTKEY_OK.load(Ordering::SeqCst), t)
+}
+
+/// Orange click-through vignette plus a small always-on-top TAKEOVER / STOP panel.
+#[tauri::command]
+pub async fn overlay(app: AppHandle, show: bool) -> Result<(), String> {
+    for l in ["overlay", "control"] { if let Some(w) = app.get_webview_window(l) { let _ = w.close(); } }
+    if !show { return Ok(()); }
+    let m = app.primary_monitor().map_err(|e| e.to_string())?.ok_or("no monitor")?;
+    let sc = m.scale_factor();
+    let (w, h) = (m.size().width as f64 / sc, m.size().height as f64 / sc);
+    let ov = WebviewWindowBuilder::new(&app, "overlay", WebviewUrl::App("index.html".into()))
+        .transparent(true).decorations(false).always_on_top(true).focused(false).skip_taskbar(true)
+        .resizable(false).shadow(false).position(0.0, 0.0).inner_size(w, h).visible_on_all_workspaces(true)
+        .build().map_err(|e| e.to_string())?;
+    ov.set_ignore_cursor_events(true).map_err(|e| e.to_string())?;
+    WebviewWindowBuilder::new(&app, "control", WebviewUrl::App("index.html".into()))
+        .decorations(false).always_on_top(true).focused(false).skip_taskbar(true).resizable(false)
+        .position(w - 300.0, 40.0).inner_size(280.0, 132.0).visible_on_all_workspaces(true)
+        .build().map_err(|e| e.to_string())?;
+    Ok(())
+}

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { findCandidates, parseOcrOutput, Candidate } from "./core/extract";
 import { RuleSet, ranked } from "./core/learning";
+import { Route } from "./core/navigate";
+import { readScreen, runWithOverlay } from "./Auto";
 import { Dictionary, RedcapField } from "./core/redcap";
 import { visibility } from "./core/branching";
 import { validateValue } from "./core/validate";
@@ -8,7 +10,7 @@ import { crossCheck } from "./core/crossfield";
 import { Study, FieldState, resolveAbsence } from "./core/study";
 import { parseStamp, windowFrom } from "./core/time";
 import { reconcile, TxEvent, EventKind } from "./core/transfusion";
-import example from "../studies/example.json";
+import example from "../studies/default.json";
 
 export type TxRow = Omit<TxEvent, "start"> & { startRaw: string; qtyRaw: string };
 export interface ReviewState { id: string; form: string; entries: Record<string, Entry>; tx: TxRow[]; anchor: string; endH: string; updated: string }
@@ -26,8 +28,8 @@ async function capture(mode: "region" | "screen", onlyIfChanged: boolean): Promi
   return invoke<string>("capture_text", { mode, onlyIfChanged });
 }
 
-export default function Review({ dict, study, setStudy, r, setR, rules, learn, log }: { dict: Dictionary | null; study: Study; setStudy: (s: Study) => void; r: ReviewState; setR: (f: (r: ReviewState) => ReviewState) => void;
-  rules: RuleSet; learn: (variable: string, location: string, term: string) => void; log: (what: string) => void }) {
+export default function Review({ dict, study, setStudy, r, setR, rules, learn, log, routes }: { dict: Dictionary | null; study: Study; setStudy: (s: Study) => void; r: ReviewState; setR: (f: (r: ReviewState) => ReviewState) => void;
+  rules: RuleSet; learn: (variable: string, location: string, term: string) => void; log: (what: string) => void; routes: Route[] }) {
   const e = r.entries, form = r.form;
   const setForm = (form: string) => setR((x) => ({ ...x, form }));
   const [sel, setSel] = useState("");
@@ -38,9 +40,11 @@ export default function Review({ dict, study, setStudy, r, setR, rules, learn, l
   const scan = async (mode: "region" | "screen", onlyIfChanged = false) => {
     if (!isTauri()) { setScanMsg("Screen reading works in the installed Mac app."); return; }
     try {
-      const out = await capture(mode, onlyIfChanged);
-      if (out === "UNCHANGED") return;
-      const { rows, lowConf } = parseOcrOutput(out);
+      let rows: string[], lowConf: number;
+      if (mode === "screen") { // whole display: ignore ChartPilot's own windows
+        const o = await readScreen(onlyIfChanged); if (o === "UNCHANGED") return;
+        ({ rows, lowConf } = parseOcrOutput(o.map((b) => [b.y, b.x, b.h, b.conf, b.w ?? 0, b.text].join("\t")).join("\n")));
+      } else { const out = await capture(mode, onlyIfChanged); if (out === "UNCHANGED") return; ({ rows, lowConf } = parseOcrOutput(out)); }
       if (!rows.length) { setScanMsg("No text found. If this keeps happening, turn on Screen Recording for ChartPilot in System Settings > Privacy & Security, then restart the app."); return; }
       setChart((c) => (mode === "region" && c ? c + "\n" : "") + rows.join("\n"));
       setScanMsg(`Read ${rows.length} lines${lowConf ? `, ${lowConf} hard to read (check them)` : ""}. The screenshot was deleted.`);
@@ -77,6 +81,17 @@ export default function Review({ dict, study, setStudy, r, setR, rules, learn, l
   const lines = useMemo(() => chart.split(/\r?\n/).filter((l) => l.trim()), [chart]);
   const candFor = (f: RedcapField) => findCandidates(lines, f, { variable: f.variable, primary: [], secondary: [], terms: termsFor(f), exclude: study.fields.find((s) => s.variable === f.variable)?.exclude }, f.variable === sel ? extra.split(",").map((t) => t.trim()) : []);
   const cands = selField ? candFor(selField) : [];
+  const okRoutes = routes.filter((x) => x.approved);
+  const [route, setRoute] = useState(""), [running, setRunning] = useState(false), [runLog, setRunLog] = useState<string[]>([]);
+  const suggestedRoute = okRoutes.find((x) => learned.some((l) => l.location.toLowerCase() === x.name.toLowerCase()))?.name ?? "";
+  const autoFind = async () => {
+    const rt = okRoutes.find((x) => x.name === (route || suggestedRoute)); if (!rt) return;
+    setRunning(true); setWatch(false); setRunLog([]); log(`Auto-find ran route ${rt.name}`);
+    const res = await runWithOverlay(rt, (st) => setScanMsg(st));
+    setRunning(false); setRunLog(res.log);
+    if (res.pages.length) { setChart(res.pages.map((p) => p.join("\n")).join("\n")); setWhere(rt.name); setScanMsg(`Read ${res.pages.length} page(s) from ${rt.name}. Check the suggestions.`); }
+    else setScanMsg(res.error ? `Stopped: ${res.error}. Nothing was entered. Fix the screen and run again when ready.` : "");
+  };
   const use = (c: Candidate) => {
     if (!selField) return;
     const chk = validateValue(selField, c.value);
@@ -137,7 +152,12 @@ export default function Review({ dict, study, setStudy, r, setR, rules, learn, l
               : <button className="stop" onClick={() => setWatch(false)}>STOP (Esc)</button>}
             {chart && <button className="pill" onClick={() => setChart("")}>Clear</button>}
           </div>
+          {okRoutes.length > 0 && <div className="row" style={{ margin: "0 0 8px" }}>
+            <select value={route || suggestedRoute} onChange={(ev) => setRoute(ev.target.value)}><option value="">Pick a route</option>{okRoutes.map((x) => <option key={x.name}>{x.name}</option>)}</select>
+            <button className="primary" disabled={running || !(route || suggestedRoute)} onClick={autoFind}>{running ? "Working" : "Auto-find in Epic"}</button>
+          </div>}
           {scanMsg && <p className="muted small">{scanMsg}</p>}
+          {runLog.length > 0 && <details className="small"><summary className="muted">What it did</summary>{runLog.map((l, i) => <div key={i}>{l}</div>)}</details>}
           <p className="muted small">Text stays in memory only. You can also paste text below.</p>
           <textarea value={chart} onChange={(ev) => setChart(ev.target.value)} rows={6} />
         </div>

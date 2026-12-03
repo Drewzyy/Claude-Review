@@ -2,21 +2,24 @@ import { useEffect, useMemo, useState } from "react";
 import { parseDictionary, Dictionary, RedcapField } from "./core/redcap";
 import { visibility } from "./core/branching";
 import Review, { ReviewState, newReview, exampleStudy } from "./Review";
-import { Study } from "./core/study";
+import { Study, cleanRules } from "./core/study";
 import { seal, open, Sealed, deviceKey } from "./core/vault";
 
 import { parsePasted, mergeForm } from "./core/pasteform";
 import UpdateButton from "./Update";
 import { Training, Activity, RegistryPage, Obsidian, RegCfg } from "./Pages";
+import { Route } from "./core/navigate";
+import { Routes } from "./Auto";
 import { RuleSet, empty as emptyRules, propose, record } from "./core/learning";
 
-interface StudyCfg { dict: Dictionary | null; rules: Study; learning?: RuleSet; registry?: RegCfg }
+interface StudyCfg { dict: Dictionary | null; rules: Study; learning?: RuleSet; registry?: RegCfg; routes?: Route[] }
 interface Vault { studies: Record<string, StudyCfg>; active: string; reviews: Record<string, ReviewState>; current: string; activity?: { t: string; what: string }[]; obsidian?: string }
 const VKEY = "cp.vault";
 const emptyVault = (): Vault => ({ studies: {}, active: "", reviews: {}, current: "" });
 // v0.4 saved one dict at top level: move it into a study
-const migrate = (x: any): Vault => x.studies ? { ...emptyVault(), ...x }
-  : { ...emptyVault(), reviews: x.reviews ?? {}, studies: x.dict ? { "My study": { dict: x.dict, rules: x.study ?? exampleStudy } } : {}, active: x.dict ? "My study" : "" };
+const cleanAll = (v: Vault): Vault => ({ ...v, studies: Object.fromEntries(Object.entries(v.studies).map(([k, c]) => [k, { ...c, rules: cleanRules(c.rules, exampleStudy) }])) });
+const migrate = (x: any): Vault => x.studies ? cleanAll({ ...emptyVault(), ...x })
+  : { ...emptyVault(), reviews: x.reviews ?? {}, studies: x.dict ? { "My study": { dict: x.dict, rules: cleanRules(x.study, exampleStudy) } } : {}, active: x.dict ? "My study" : "" };
 
 const NAV = ["Dashboard", "Setup", "REDCap Configuration", "Start Review", "Training Center", "Patient Registry",
   "Obsidian Integration", "Activity History", "Settings"] as const;
@@ -78,10 +81,11 @@ export default function App() {
         {page === "REDCap Configuration" && (v.active ? <RedcapConfig dict={dict} setDict={(d) => setCfg((c) => ({ ...c, dict: d }))} />
           : <><h1>REDCap Configuration</h1><div className="card">Create a study first. <button className="primary" onClick={newStudy}>New study</button></div></>)}
         {page === "Start Review" && (r ? <><button className="pill" onClick={() => setV((x) => ({ ...x, current: "" }))}>All reviews</button>
-          <Review dict={dict} study={cfg?.rules ?? exampleStudy} setStudy={(rules) => setCfg((c) => ({ ...c, rules }))} r={r} setR={setR} rules={rules} learn={learn} log={log} /></>
+          <Review dict={dict} study={cfg?.rules ?? exampleStudy} setStudy={(rules) => setCfg((c) => ({ ...c, rules }))} r={r} setR={setR} rules={rules} learn={learn} log={log} routes={cfg?.routes ?? []} /></>
           : <Reviews v={v} setV={setV} dict={dict} />)}
         {page === "Settings" && <Settings />}
-        {page === "Training Center" && <Training rules={rules} setRules={setRules} />}
+        {page === "Training Center" && <><Training rules={rules} setRules={setRules} reviews={studyReviews} dict={dict} />
+          {cfg && <Routes routes={cfg.routes ?? []} setRoutes={(routes) => setCfg((c) => ({ ...c, routes }))} />}</>}
         {page === "Activity History" && <Activity items={v.activity ?? []} />}
         {page === "Patient Registry" && (cfg ? <RegistryPage dict={dict} reviews={studyReviews} cfg={cfg.registry ?? { path: "", idCol: "", map: {} }} setCfg={(registry) => setCfg((c) => ({ ...c, registry }))} log={log} />
           : <><h1>Patient Registry</h1><div className="card">Create a study first.</div></>)}
@@ -114,6 +118,9 @@ function Dashboard({ dict, go }: { dict: Dictionary | null; go: (p: Page) => voi
 const STEPS = [
   ["Move the app", "Drag ChartPilot into Applications and open it from there. If macOS blocks it, open System Settings > Privacy & Security, scroll down, and click Open Anyway."],
   ["Screen Recording", "System Settings > Privacy & Security > Screen & System Audio Recording. Turn on ChartPilot. Lets ChartPilot read the Epic/Citrix window with on-device text recognition. Restart ChartPilot after turning it on."],
+  ["Accessibility", "System Settings > Privacy & Security > Accessibility. Turn on ChartPilot. Needed only for Auto-find, which clicks tabs you taught it in Epic. Turn it off any time to block all automated clicks."],
+  ["After every ChartPilot update", "macOS may forget the two permissions above after an update. If screen reading finds no text or Auto-find says Accessibility is off: in both lists, select ChartPilot, click minus, add it again, then restart ChartPilot."],
+  ["Run Citrix in a window", "Keep the Citrix/Epic window on your main display, not in full screen, with ChartPilot beside it or on another display."],
   ["Check your institution's rules", "Confirm screen capture and input automation are allowed on this computer and in your Citrix session. ChartPilot will not try to get around blocks."],
   ["Create your study", "Use the Study menu at the top and pick + New study (for example COBTT)."],
   ["Install the Chrome extension (do this before adding forms)", "From the download page get ChartPilot-Chrome-Extension.zip and unzip it. In Chrome go to chrome://extensions, turn on Developer mode (top right), click Load unpacked, and pick the unzipped folder. Pin it from the puzzle icon."],

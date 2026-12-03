@@ -3,7 +3,7 @@ import { RedcapField } from "./redcap";
 import { FieldStrategy } from "./study";
 import { parseStamp, Stamp } from "./time";
 
-export interface Obs { y: number; x: number; h: number; conf: number; text: string } // Vision: y,x from bottom-left, 0..1
+export interface Obs { y: number; x: number; h: number; conf: number; text: string; w?: number } // Vision: y (center), x (left) from bottom-left, 0..1
 /** Group OCR boxes into visual rows (Epic tables put each cell in its own box). */
 export function groupRows(obs: Obs[], tol = 0.5): string[] {
   const sorted = [...obs].sort((a, b) => b.y - a.y || a.x - b.x), rows: Obs[][] = [];
@@ -13,9 +13,24 @@ export function groupRows(obs: Obs[], tol = 0.5): string[] {
   }
   return rows.map((r) => r.sort((a, b) => a.x - b.x).map((o) => o.text).join(" | "));
 }
-export function parseOcrOutput(out: string): { rows: string[]; lowConf: number } {
-  const obs = out.split("\n").filter(Boolean).map((l) => { const [y, x, h, c, ...t] = l.split("\t"); return { y: +y, x: +x, h: +h, conf: +c, text: t.join("\t") }; });
-  return { rows: groupRows(obs), lowConf: obs.filter((o) => o.conf < 0.5).length };
+/** Sidecar output: y \t x \t h \t conf \t w \t text (text always last). */
+export function parseObs(out: string): Obs[] {
+  return out.split("\n").filter((l) => l.includes("\t")).map((l) => { const [y, x, h, c, w, ...t] = l.split("\t"); return { y: +y, x: +x, h: +h, conf: +c, w: +w, text: t.join(" ") }; });
+}
+export interface Rect { x: number; y: number; w: number; h: number } // normalized, top-left origin
+/** Window rect in physical pixels -> normalized rect on a monitor. */
+export const toNorm = (win: { x: number; y: number; w: number; h: number }, mon: { x: number; y: number; w: number; h: number }): Rect =>
+  ({ x: (win.x - mon.x) / mon.w, y: (win.y - mon.y) / mon.h, w: win.w / mon.w, h: win.h / mon.h });
+/** Drop text whose center lies inside any of the rects (ChartPilot's own windows). */
+export function excludeRects(obs: Obs[], rects: Rect[]): Obs[] {
+  return obs.filter((o) => {
+    const cx = o.x + (o.w ?? 0) / 2, cyTop = 1 - o.y;
+    return !rects.some((r) => cx >= r.x && cx <= r.x + r.w && cyTop >= r.y && cyTop <= r.y + r.h);
+  });
+}
+export function parseOcrOutput(out: string, exclude: Rect[] = []): { rows: string[]; lowConf: number; obs: Obs[] } {
+  const obs = excludeRects(parseObs(out), exclude);
+  return { rows: groupRows(obs), lowConf: obs.filter((o) => o.conf < 0.5).length, obs };
 }
 
 const STAMP_RE = /\b(\d{1,2}\/\d{1,2}\/\d{4}(?:\s+\d{1,2}:?\d{2}(?:\s*[AaPp][Mm])?)?|\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2})?)\b/g;

@@ -17,5 +17,5 @@ do { try VNImageRequestHandler(cgImage: cg, options: [:]).perform([req]) } catch
 for o in req.results ?? [] {
   guard let t = o.topCandidates(1).first else { continue }
   let b = o.boundingBox
-  print(String(format: "%.4f\t%.4f\t%.4f\t%.2f\t", b.midY, b.minX, b.height, t.confidence) + t.string.replacingOccurrences(of: "\t", with: " "))
+  print(String(format: "%.4f\t%.4f\t%.4f\t%.2f\t%.4f\t", b.midY, b.minX, b.height, t.confidence, b.width) + t.string.replacingOccurrences(of: "\t", with: " "))
 }

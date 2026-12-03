@@ -1,6 +1,12 @@
 # Development Status
 
-## Works now (v0.6.0)
+## Works now (v0.7.0)
+- Auto-find in Epic: taught navigation routes (Training Center). Clicks only approved routes, label must appear exactly once near where it was taught, blocked words (sign, order, accept, close, delete, submit...) never clicked, never types, patient banner checked after every screen read, expected text verified after each click with one retry, then reads extra pages by scrolling. Suggestions still need your Use.
+- Orange click-through screen vignette and an always-on-top TAKEOVER / STOP panel while running. Cmd+Shift+. stops from anywhere. Moving the mouse also stops it. STOP is checked in Rust before every mouse event; only running again resumes.
+- Screen reading ignores ChartPilot's own windows (fixes watch mode reading its own text in v0.6).
+- 10 practice patient progress and per-field summary (learned, needs more examples, entered by hand every time, not seen).
+- Excel registries: read .xlsx/.xls, save updates as a new dated copy (original untouched), verified.
+- Synthetic example rules removed, including from saved studies. New studies start with no rules.
 - Screen reading: Read part of screen (drag a box) and Watch screen (re-reads every 3 s only when the screen changed; STOP button and Esc; orange edge while watching). Uses macOS screencapture plus an Apple Vision text reader (ocr/main.swift) bundled with the app. Screenshots are deleted right after reading. Not yet tested on a real Citrix session.
 - Evidence finder: suggestions per field from screen text (numbers, dates, options, yes/no with negation check), earliest first, with the source line. Uses study terms, else words from the field label, plus learned terms. Fields show "N found". Use fills value, source, time and excerpt; negated mentions go in as Unverified.
 - Training Center: each Use with a location records where the field was found. Approve, remove, undo. Learned needs approval plus 3 successes.
@@ -44,6 +50,7 @@ Every other section in the sidebar says "Not built yet". In milestone order:
 - Branching functions (`datediff`, `sum`, `if`, smart variables beyond event prefix) are not evaluated yet.
 
 - No app-level lock: anyone logged into the Mac account can open saved reviews.
-- No automatic clicking or navigation in Epic (by design for now). You scroll and switch tabs; ChartPilot reads.
-- Excel files: save as CSV first.
+- Auto-find clicking, overlay, hotkey and takeover are untested on a real Mac and Citrix session.
+- Windows build not made yet (Mac only).
+- Storage is encrypted webview storage, not SQLite.
 - Mac builds run only when the version in `src-tauri/tauri.conf.json` changes. Tests run on every push.

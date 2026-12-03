@@ -4,6 +4,7 @@ use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+mod auto;
 
 static LAST_HASH: AtomicU64 = AtomicU64::new(0);
 
@@ -63,13 +64,42 @@ fn write_text(path: String, content: String, backup: bool) -> Result<String, Str
     Ok(bak)
 }
 
+#[tauri::command]
+fn read_b64(path: String) -> Result<String, String> {
+    use base64::Engine;
+    std::fs::read(&path).map(|b| base64::engine::general_purpose::STANDARD.encode(b)).map_err(|e| e.to_string())
+}
+
+/// Writes binary content to a NEW file only (never overwrites).
+#[tauri::command]
+fn write_b64(path: String, data: String) -> Result<(), String> {
+    use base64::Engine;
+    if PathBuf::from(&path).exists() { return Err("file already exists, not overwritten".into()); }
+    let b = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())?;
+    std::fs::write(&path, b).map_err(|e| e.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![capture_text, read_text, write_text])
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _sc, ev| {
+                    if ev.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed { auto::halt(app, "hotkey"); }
+                })
+                .build(),
+        )
+        .setup(|app| {
+            use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
+            let sc = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Period);
+            auto::HOTKEY_OK.store(app.global_shortcut().register(sc).is_ok(), Ordering::SeqCst);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![capture_text, read_text, write_text, read_b64, write_b64,
+            auto::auto_click, auto::auto_scroll, auto::auto_set, auto::auto_status, auto::overlay])
         .run(tauri::generate_context!())
         .expect("error while running ChartPilot");
 }
