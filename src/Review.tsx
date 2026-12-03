@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { findCandidates, parseOcrOutput, Candidate } from "./core/extract";
+import { RuleSet, ranked } from "./core/learning";
 import { Dictionary, RedcapField } from "./core/redcap";
 import { visibility } from "./core/branching";
 import { validateValue } from "./core/validate";
@@ -16,11 +18,44 @@ const blank = (): Entry => ({ state: "", value: "", source: "", time: "", excerp
 const STATES: FieldState[] = ["POPULATED", "NOT_FOUND", "NOT_DOCUMENTED", "UNVERIFIED", "CONFLICT"];
 
 export const exampleStudy = example as Study;
-export default function Review({ dict, study, setStudy, r, setR }: { dict: Dictionary | null; study: Study; setStudy: (s: Study) => void; r: ReviewState; setR: (f: (r: ReviewState) => ReviewState) => void }) {
+const STOP = new Set("the a an of in on at to for with and or was were did does is are any if patient pt date time number total value please".split(" "));
+export const labelTerms = (label: string) => [...new Set(label.toLowerCase().replace(/<[^>]+>/g, " ").split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !STOP.has(w)))].slice(0, 4);
+const isTauri = () => "__TAURI_INTERNALS__" in window;
+async function capture(mode: "region" | "screen", onlyIfChanged: boolean): Promise<string> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("capture_text", { mode, onlyIfChanged });
+}
+
+export default function Review({ dict, study, setStudy, r, setR, rules, learn, log }: { dict: Dictionary | null; study: Study; setStudy: (s: Study) => void; r: ReviewState; setR: (f: (r: ReviewState) => ReviewState) => void;
+  rules: RuleSet; learn: (variable: string, location: string, term: string) => void; log: (what: string) => void }) {
   const e = r.entries, form = r.form;
   const setForm = (form: string) => setR((x) => ({ ...x, form }));
   const [sel, setSel] = useState("");
   const [chart, setChart] = useState("");
+  const [where, setWhere] = useState(""); // where the user is in Epic, e.g. "Results Review > Labs"
+  const [watch, setWatch] = useState(false), [scanMsg, setScanMsg] = useState(""), [extra, setExtra] = useState("");
+  const watchRef = useRef(false);
+  const scan = async (mode: "region" | "screen", onlyIfChanged = false) => {
+    if (!isTauri()) { setScanMsg("Screen reading works in the installed Mac app."); return; }
+    try {
+      const out = await capture(mode, onlyIfChanged);
+      if (out === "UNCHANGED") return;
+      const { rows, lowConf } = parseOcrOutput(out);
+      if (!rows.length) { setScanMsg("No text found. If this keeps happening, turn on Screen Recording for ChartPilot in System Settings > Privacy & Security, then restart the app."); return; }
+      setChart((c) => (mode === "region" && c ? c + "\n" : "") + rows.join("\n"));
+      setScanMsg(`Read ${rows.length} lines${lowConf ? `, ${lowConf} hard to read (check them)` : ""}. The screenshot was deleted.`);
+    } catch (err) { setScanMsg(String(err) === "cancelled" ? "" : `Could not read the screen: ${err}`); }
+  };
+  useEffect(() => {
+    watchRef.current = watch; document.body.classList.toggle("watch", watch); if (!watch) return;
+    log("Watch mode started");
+    let alive = true;
+    const loop = async () => { while (alive && watchRef.current) { await scan("screen", true); await new Promise((res) => setTimeout(res, 3000)); } };
+    loop();
+    const esc = (ev: KeyboardEvent) => { if (ev.key === "Escape") setWatch(false); };
+    window.addEventListener("keydown", esc);
+    return () => { alive = false; window.removeEventListener("keydown", esc); log("Watch mode stopped"); };
+  }, [watch]);
   const [tab, setTab] = useState<"fields" | "transfusion" | "report">("fields");
   const [copied, setCopied] = useState("");
   if (!dict) return <><h1>Start Review</h1><div className="card">Load a REDCap data dictionary first (REDCap Configuration).</div></>;
@@ -36,6 +71,18 @@ export default function Review({ dict, study, setStudy, r, setR }: { dict: Dicti
   const shown = formFields.filter((f) => visibility(f.branching, vals) !== "hidden");
   const upd = (v: string, p: Partial<Entry>) => setR((x) => ({ ...x, entries: { ...x.entries, [v]: { ...(x.entries[v] ?? blank()), ...p } } }));
   const strat = study.fields.find((s) => s.variable === sel);
+  const selField = dict.fields.find((f) => f.variable === sel);
+  const learned = ranked(rules, sel).filter((x) => x.approved);
+  const termsFor = (f: RedcapField) => { const st = study.fields.find((s) => s.variable === f.variable); return st?.terms.length ? st.terms : [...labelTerms(f.label), ...ranked(rules, f.variable).flatMap((x) => x.terms)]; };
+  const lines = useMemo(() => chart.split(/\r?\n/).filter((l) => l.trim()), [chart]);
+  const candFor = (f: RedcapField) => findCandidates(lines, f, { variable: f.variable, primary: [], secondary: [], terms: termsFor(f), exclude: study.fields.find((s) => s.variable === f.variable)?.exclude }, f.variable === sel ? extra.split(",").map((t) => t.trim()) : []);
+  const cands = selField ? candFor(selField) : [];
+  const use = (c: Candidate) => {
+    if (!selField) return;
+    const chk = validateValue(selField, c.value);
+    upd(sel, { value: chk.ok ? chk.value! : c.value, source: where || e[sel]?.source || "", time: c.time ?? "", excerpt: c.line, state: c.negated ? "UNVERIFIED" : "POPULATED" });
+    if (where) { const term = termsFor(selField).find((t) => c.line.toLowerCase().includes(t.toLowerCase())) ?? ""; learn(sel, where, term); }
+  };
   const issues = crossCheck(formFields, vals, []);
   const done = shown.filter((f) => e[f.variable]?.state).length;
 
@@ -43,7 +90,7 @@ export default function Review({ dict, study, setStudy, r, setR }: { dict: Dicti
     const x = e[f.variable]; if (!x || !["POPULATED", "NOT_DOCUMENTED"].includes(x.state)) return [];
     const c = validateValue(f, x.value); return c.ok ? [[f.variable, { type: f.type, value: c.value }]] : [];
   })));
-  const copy = async (t: string, what: string) => { await navigator.clipboard.writeText(t); setCopied(what); setTimeout(() => setCopied(""), 2000); };
+  const copy = async (t: string, what: string) => { await navigator.clipboard.writeText(t); setCopied(what); log(what === "fill" ? "Fill data copied" : "Report copied"); setTimeout(() => setCopied(""), 2000); };
 
   return (<>
     <div className="row" style={{ justifyContent: "space-between" }}>
@@ -54,13 +101,13 @@ export default function Review({ dict, study, setStudy, r, setR }: { dict: Dicti
         <select value={form} onChange={(ev) => setForm(ev.target.value)}>{dict.forms.map((f) => <option key={f}>{f}</option>)}</select>
       </div>
     </div>
-    <p className="muted small">Study: {study.name}. {done}/{shown.length} fields resolved. Saved encrypted on this Mac as you type. Chart text is never saved.</p>
+    <p className="muted small">Rules: {study.name}. {done}/{shown.length} fields resolved. Saved encrypted on this Mac as you type. Screen text is never saved.</p>
     <div className="tabs">{(["fields", "transfusion", "report"] as const).map((t) => <button key={t} className={t === tab ? "nav on" : "nav"} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}</div>
 
     {tab === "fields" && <div className="split">
       <div className="col">
         {shown.map((f) => <FieldRow key={f.variable} f={f} x={e[f.variable] ?? blank()} on={sel === f.variable}
-          pick={() => setSel(f.variable)} upd={(p) => upd(f.variable, p)} study={study} />)}
+          pick={() => setSel(f.variable)} upd={(p) => upd(f.variable, p)} study={study} hits={lines.length ? candFor(f).length : 0} />)}
         {issues.length > 0 && <div className="card">{issues.map((i) => <div key={i} className="warn">{i}</div>)}</div>}
       </div>
       <div className="col side">
@@ -72,13 +119,27 @@ export default function Review({ dict, study, setStudy, r, setR }: { dict: Dicti
             <div><b>Terms:</b> {strat.terms.join(", ")}</div>
             {strat.verify && <div><b>Check:</b> {strat.verify.join("; ")}</div>}
             {strat.window && <div><b>Window:</b> {strat.window.startMin} to {strat.window.endMin} min from {strat.window.anchor}</div>}
-          </div> : sel && <div className="muted small">No search strategy in study rules for this field yet.</div>}
+          </div> : sel && <div className="muted small">Searching for: {selField && termsFor(selField).join(", ")}</div>}
+          {learned.length > 0 && <div className="small"><b>You found it before in:</b> {learned.map((x) => x.location).join(", ")}</div>}
+          {sel && <input className="wide" placeholder="extra search words, comma separated" value={extra} onChange={(ev) => setExtra(ev.target.value)} />}
+          {cands.length > 0 && <div style={{ marginTop: 8 }}>{cands.slice(0, 8).map((c, i) => <div key={i} className="cand">
+            <div className="row" style={{ margin: 0 }}><b>{c.value}</b>{c.time && <span className="muted small">{c.time}</span>}<span className={c.negated ? "warn" : "muted small"}>{c.why}</span>
+              <button className="pill" style={{ marginLeft: "auto" }} onClick={() => use(c)}>Use</button></div>
+            <div className="mono small muted">{c.line}</div></div>)}</div>}
+          {sel && lines.length > 0 && !cands.length && <div className="muted small" style={{ marginTop: 6 }}>Nothing on screen matches. Scroll or switch tabs in Epic, or add search words.</div>}
         </div>
-        <div className="card">
-          <h2>Chart text</h2>
-          <p className="muted small">Paste text copied from Epic. Kept in memory only.</p>
+        <div className={`card ${watch ? "watching" : ""}`}>
+          <h2>Read Epic {watch && <span className="warn">watching</span>}</h2>
+          <input className="wide" placeholder="Where you are in Epic (e.g. Results Review > Labs)" value={where} onChange={(ev) => setWhere(ev.target.value)} />
+          <div className="row" style={{ margin: "8px 0" }}>
+            <button className="primary" onClick={() => scan("region")}>Read part of screen</button>
+            {!watch ? <button className="pill" onClick={() => setWatch(true)}>Watch screen</button>
+              : <button className="stop" onClick={() => setWatch(false)}>STOP (Esc)</button>}
+            {chart && <button className="pill" onClick={() => setChart("")}>Clear</button>}
+          </div>
+          {scanMsg && <p className="muted small">{scanMsg}</p>}
+          <p className="muted small">Text stays in memory only. You can also paste text below.</p>
           <textarea value={chart} onChange={(ev) => setChart(ev.target.value)} rows={6} />
-          <Hits text={chart} terms={strat?.terms ?? []} />
         </div>
       </div>
     </div>}
@@ -89,7 +150,7 @@ export default function Review({ dict, study, setStudy, r, setR }: { dict: Dicti
   </>);
 }
 
-function FieldRow({ f, x, on, pick, upd, study }: { f: RedcapField; x: Entry; on: boolean; pick: () => void; upd: (p: Partial<Entry>) => void; study: Study }) {
+function FieldRow({ f, x, on, pick, upd, study, hits }: { f: RedcapField; x: Entry; on: boolean; pick: () => void; upd: (p: Partial<Entry>) => void; study: Study; hits: number }) {
   const chk = x.value ? validateValue(f, x.value) : null;
   const strat = study.fields.find((s) => s.variable === f.variable);
   const setState = (s: FieldState) => {
@@ -105,6 +166,7 @@ function FieldRow({ f, x, on, pick, upd, study }: { f: RedcapField; x: Entry; on
     <div className="row" style={{ margin: 0 }}>
       <span className="mono">{f.variable}{f.required && <span className="req"> *</span>}</span>
       <span className="muted small" style={{ flex: 1 }}>{f.label}</span>
+      {hits > 0 && !x.state && <span className="badge">{hits} found</span>}
       {STATES.map((s) => <button key={s} className={`pill ${x.state === s ? "on" : ""}`} onClick={() => setState(s)}>{s.replace("_", " ").toLowerCase()}</button>)}
     </div>
     <div className="row" style={{ margin: "6px 0 0" }}>
@@ -121,12 +183,6 @@ function FieldRow({ f, x, on, pick, upd, study }: { f: RedcapField; x: Entry; on
     {chk?.warnings.map((w) => <div key={w} className="warn">{w}</div>)}
     {x.state === "POPULATED" && !x.source && <div className="warn">No source recorded</div>}
   </div>;
-}
-
-function Hits({ text, terms }: { text: string; terms: string[] }) {
-  if (!text || !terms.length) return null;
-  const lines = text.split(/\r?\n/).map((l, i) => ({ l, i })).filter(({ l }) => terms.some((t) => l.toLowerCase().includes(t.toLowerCase())));
-  return <div className="small" style={{ marginTop: 8 }}>{lines.length ? lines.slice(0, 50).map(({ l, i }) => <div key={i} className="hit"><span className="muted">L{i + 1}</span> {l}</div>) : <span className="muted">No lines match the search terms.</span>}</div>;
 }
 
 function Transfusion({ study, r, setR }: { study: Study; r: ReviewState; setR: (f: (r: ReviewState) => ReviewState) => void }) {

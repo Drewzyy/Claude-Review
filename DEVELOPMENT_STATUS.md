@@ -1,6 +1,12 @@
 # Development Status
 
-## Works now (v0.5.0)
+## Works now (v0.6.0)
+- Screen reading: Read part of screen (drag a box) and Watch screen (re-reads every 3 s only when the screen changed; STOP button and Esc; orange edge while watching). Uses macOS screencapture plus an Apple Vision text reader (ocr/main.swift) bundled with the app. Screenshots are deleted right after reading. Not yet tested on a real Citrix session.
+- Evidence finder: suggestions per field from screen text (numbers, dates, options, yes/no with negation check), earliest first, with the source line. Uses study terms, else words from the field label, plus learned terms. Fields show "N found". Use fills value, source, time and excerpt; negated mentions go in as Unverified.
+- Training Center: each Use with a location records where the field was found. Approve, remove, undo. Learned needs approval plus 3 successes.
+- Patient Registry: choose CSV/TSV, pick ID column (MRN/DOB needs explicit approval), map columns to fields, preview, back up then save, re-read to verify.
+- Obsidian: choose vault folder, export study rules, learned locations and rule history. No patient data.
+- Activity History: local log of actions, no patient data.
 - Studies: Study menu at the top, several studies each with their own forms, rules and reviews.
 - Add a form without a dictionary: extension Read this form, or copy the page yourself, then Paste from clipboard. Format is detected automatically (extension capture, page HTML, or dictionary CSV text). Pasted forms have no branching logic; the dictionary CSV adds it.
 - Update button (circle next to version): checks signed release, asks, installs, restarts. Falls back to opening the download page. Needs the TAURI_SIGNING_PRIVATE_KEY repo secret for signed update files.
@@ -38,5 +44,6 @@ Every other section in the sidebar says "Not built yet". In milestone order:
 - Branching functions (`datediff`, `sum`, `if`, smart variables beyond event prefix) are not evaluated yet.
 
 - No app-level lock: anyone logged into the Mac account can open saved reviews.
-- Chart reading is manual (you look at Epic, or paste copied text). No screen capture or OCR yet.
+- No automatic clicking or navigation in Epic (by design for now). You scroll and switch tabs; ChartPilot reads.
+- Excel files: save as CSV first.
 - Mac builds run only when the version in `src-tauri/tauri.conf.json` changes. Tests run on every push.

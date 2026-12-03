@@ -34,7 +34,7 @@ Current version is an early build. See DEVELOPMENT_STATUS.md for what works toda
 2. Add forms: open the form in REDCap in Chrome, click the extension, click **Read this form**, then in ChartPilot go to **REDCap Configuration** and click **Paste from clipboard**. Loading the data dictionary CSV as well adds branching logic.
 3. Open **Start Review**, type the study record ID (not the MRN), click **Open review**, and pick the form (instrument).
 4. Work through the fields with Epic open. For each one, enter the value, source, time, and where you searched, or mark it Not found, Not documented, Unverified or Conflict. Fields that depend on other answers appear on their own, like REDCap.
-5. Paste chart text into the Chart text box to find lines matching the study's search terms.
+5. In **Read Epic**, type where you are in Epic, then click **Read part of screen** and drag a box over the Epic window, or click **Watch screen** while you scroll (STOP or Esc to end). Fields with matches show "found". Click a field, check the suggestion and its source line, click **Use**.
 6. Log blood products on the **Transfusion** tab to get reconciled counts for the time window.
 7. On **Report**, click **Copy fill data**.
 8. Open the REDCap form in Chrome, click the extension, click **Fill from ChartPilot**.

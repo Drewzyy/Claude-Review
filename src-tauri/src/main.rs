@@ -1,9 +1,75 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static LAST_HASH: AtomicU64 = AtomicU64::new(0);
+
+fn ocr_bin() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(exe.parent().ok_or("no exe dir")?.join("cp-ocr"))
+}
+
+/// mode: "region" (you drag a box) or "screen" (main display, no prompt).
+/// only_if_changed: skip OCR when the screen is identical to last time (watch mode).
+/// The screenshot is deleted immediately after reading. Returns OCR lines, or "UNCHANGED".
+#[tauri::command]
+async fn capture_text(mode: String, only_if_changed: bool) -> Result<String, String> {
+    let tmp = std::env::temp_dir().join(format!("cp-{}-{}.png", std::process::id(), mode));
+    let _ = std::fs::remove_file(&tmp);
+    let mut c = Command::new("/usr/sbin/screencapture");
+    c.arg("-x");
+    if mode == "region" { c.arg("-i"); } else { c.arg("-m"); }
+    c.arg(&tmp);
+    c.status().map_err(|e| format!("screencapture failed: {e}"))?;
+    if !tmp.exists() { return Err("cancelled".into()); }
+    let bytes = std::fs::read(&tmp).map_err(|e| e.to_string())?;
+    let mut h = DefaultHasher::new();
+    bytes.hash(&mut h);
+    let hv = h.finish();
+    if only_if_changed && LAST_HASH.swap(hv, Ordering::SeqCst) == hv {
+        let _ = std::fs::remove_file(&tmp);
+        return Ok("UNCHANGED".into());
+    }
+    LAST_HASH.store(hv, Ordering::SeqCst);
+    let out = Command::new(ocr_bin()?).arg(&tmp).output();
+    let _ = std::fs::remove_file(&tmp);
+    let out = out.map_err(|e| format!("text reader failed: {e}"))?;
+    if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).into()); }
+    Ok(String::from_utf8_lossy(&out.stdout).into())
+}
+
+#[tauri::command]
+fn read_text(path: String) -> Result<String, String> {
+    std::fs::read_to_string(&path).map_err(|e| e.to_string())
+}
+
+/// Writes a text file, creating folders. With backup=true an existing file is copied to name.bak-<unix time> first.
+#[tauri::command]
+fn write_text(path: String, content: String, backup: bool) -> Result<String, String> {
+    let p = PathBuf::from(&path);
+    if let Some(d) = p.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+    let mut bak = String::new();
+    if backup && p.exists() {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        bak = format!("{path}.bak-{t}");
+        std::fs::copy(&p, &bak).map_err(|e| format!("backup failed, nothing written: {e}"))?;
+    }
+    let tmp = format!("{path}.cp-tmp");
+    std::fs::write(&tmp, content).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &p).map_err(|e| format!("save failed (file open in Excel?): {e}"))?;
+    Ok(bak)
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![capture_text, read_text, write_text])
         .run(tauri::generate_context!())
         .expect("error while running ChartPilot");
 }

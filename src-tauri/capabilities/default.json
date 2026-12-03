@@ -1,1 +1,1 @@
-{"identifier":"default","windows":["main"],"permissions":["core:default","updater:default","process:allow-restart","opener:default"]}
+{"identifier":"default","windows":["main"],"permissions":["core:default","updater:default","process:allow-restart","opener:default","dialog:default"]}

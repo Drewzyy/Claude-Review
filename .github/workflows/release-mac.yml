@@ -18,6 +18,13 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with: { workspaces: src-tauri }
       - run: npm ci
+      - name: Build on-device text reader (Apple Vision)
+        run: |
+          swiftc -O -target arm64-apple-macos11 ocr/main.swift -o /tmp/ocr-arm
+          swiftc -O -target x86_64-apple-macos11 ocr/main.swift -o /tmp/ocr-x86
+          lipo -create /tmp/ocr-arm /tmp/ocr-x86 -output src-tauri/binaries/cp-ocr-universal-apple-darwin
+          cp /tmp/ocr-arm src-tauri/binaries/cp-ocr-aarch64-apple-darwin
+          cp /tmp/ocr-x86 src-tauri/binaries/cp-ocr-x86_64-apple-darwin
       - run: npm test
       - name: Updater signing (only if the key secret is set)
         id: sign

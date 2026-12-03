@@ -7,9 +7,11 @@ import { seal, open, Sealed, deviceKey } from "./core/vault";
 
 import { parsePasted, mergeForm } from "./core/pasteform";
 import UpdateButton from "./Update";
+import { Training, Activity, RegistryPage, Obsidian, RegCfg } from "./Pages";
+import { RuleSet, empty as emptyRules, propose, record } from "./core/learning";
 
-interface StudyCfg { dict: Dictionary | null; rules: Study }
-interface Vault { studies: Record<string, StudyCfg>; active: string; reviews: Record<string, ReviewState>; current: string }
+interface StudyCfg { dict: Dictionary | null; rules: Study; learning?: RuleSet; registry?: RegCfg }
+interface Vault { studies: Record<string, StudyCfg>; active: string; reviews: Record<string, ReviewState>; current: string; activity?: { t: string; what: string }[]; obsidian?: string }
 const VKEY = "cp.vault";
 const emptyVault = (): Vault => ({ studies: {}, active: "", reviews: {}, current: "" });
 // v0.4 saved one dict at top level: move it into a study
@@ -17,7 +19,7 @@ const migrate = (x: any): Vault => x.studies ? { ...emptyVault(), ...x }
   : { ...emptyVault(), reviews: x.reviews ?? {}, studies: x.dict ? { "My study": { dict: x.dict, rules: x.study ?? exampleStudy } } : {}, active: x.dict ? "My study" : "" };
 
 const NAV = ["Dashboard", "Setup", "REDCap Configuration", "Start Review", "Training Center", "Patient Registry",
-  "Learning Center", "Obsidian Integration", "Activity History", "Settings"] as const;
+  "Obsidian Integration", "Activity History", "Settings"] as const;
 type Page = (typeof NAV)[number];
 
 export default function App() {
@@ -41,6 +43,15 @@ export default function App() {
   if (!key && !loadErr) return <div className="lock muted">Loading</div>;
   const cfg = v.studies[v.active], dict = cfg?.dict ?? null;
   const setCfg = (f: (c: StudyCfg) => StudyCfg) => setV((x) => ({ ...x, studies: { ...x.studies, [x.active]: f(x.studies[x.active]) } }));
+  const log = (what: string) => setV((x) => ({ ...x, activity: [...(x.activity ?? []).slice(-499), { t: new Date().toISOString(), what }] }));
+  const rules = cfg?.learning ?? emptyRules();
+  const setRules = (l: RuleSet) => setCfg((c) => ({ ...c, learning: l }));
+  const learn = (variable: string, location: string, term: string) => setCfg((c) => {
+    const l = c.learning ?? emptyRules(), ex = l.rules.find((r) => r.variable === variable && r.location === location);
+    try { return { ...c, learning: ex ? record(l, variable, location, "success", new Date().toISOString()) : propose(l, { variable, location, terms: term ? [term] : [] }, `found ${variable} in ${location}`) }; }
+    catch { return c; } // rule text looked like an identifier: not stored
+  });
+  const studyReviews = Object.entries(v.reviews).filter(([k]) => k.startsWith(v.active + "/")).map(([, r]) => r);
   const newStudy = () => { const n = prompt("Study name (e.g. COBTT)")?.trim(); if (n) setV((x) => ({ ...x, active: n, current: "", studies: x.studies[n] ? x.studies : { ...x.studies, [n]: { dict: null, rules: exampleStudy } } })); };
   const r = v.reviews[v.current];
   const setR = (f: (r: ReviewState) => ReviewState) => setV((x) => ({ ...x, reviews: { ...x.reviews, [x.current]: { ...f(x.reviews[x.current]), updated: new Date().toISOString() } } }));
@@ -67,10 +78,16 @@ export default function App() {
         {page === "REDCap Configuration" && (v.active ? <RedcapConfig dict={dict} setDict={(d) => setCfg((c) => ({ ...c, dict: d }))} />
           : <><h1>REDCap Configuration</h1><div className="card">Create a study first. <button className="primary" onClick={newStudy}>New study</button></div></>)}
         {page === "Start Review" && (r ? <><button className="pill" onClick={() => setV((x) => ({ ...x, current: "" }))}>All reviews</button>
-          <Review dict={dict} study={cfg?.rules ?? exampleStudy} setStudy={(rules) => setCfg((c) => ({ ...c, rules }))} r={r} setR={setR} /></>
+          <Review dict={dict} study={cfg?.rules ?? exampleStudy} setStudy={(rules) => setCfg((c) => ({ ...c, rules }))} r={r} setR={setR} rules={rules} learn={learn} log={log} /></>
           : <Reviews v={v} setV={setV} dict={dict} />)}
         {page === "Settings" && <Settings />}
-        {!["Dashboard", "Setup", "REDCap Configuration", "Start Review", "Settings"].includes(page) && <NotBuilt name={page} />}
+        {page === "Training Center" && <Training rules={rules} setRules={setRules} />}
+        {page === "Activity History" && <Activity items={v.activity ?? []} />}
+        {page === "Patient Registry" && (cfg ? <RegistryPage dict={dict} reviews={studyReviews} cfg={cfg.registry ?? { path: "", idCol: "", map: {} }} setCfg={(registry) => setCfg((c) => ({ ...c, registry }))} log={log} />
+          : <><h1>Patient Registry</h1><div className="card">Create a study first.</div></>)}
+        {page === "Obsidian Integration" && (cfg ? <Obsidian study={cfg.rules} name={v.active} rules={rules} vaultPath={v.obsidian ?? ""} setVaultPath={(obsidian) => setV((x) => ({ ...x, obsidian }))} log={log} />
+          : <><h1>Obsidian Integration</h1><div className="card">Create a study first.</div></>)}
+        
       </main>
     </div>
   );
@@ -96,8 +113,7 @@ function Dashboard({ dict, go }: { dict: Dictionary | null; go: (p: Page) => voi
 
 const STEPS = [
   ["Move the app", "Drag ChartPilot into Applications and open it from there. If macOS blocks it, open System Settings > Privacy & Security, scroll down, and click Open Anyway."],
-  ["Screen Recording", "System Settings > Privacy & Security > Screen & System Audio Recording. Turn on ChartPilot. Needed later to read the Citrix window, which only exists as pixels on your Mac."],
-  ["Accessibility", "System Settings > Privacy & Security > Accessibility. Turn on ChartPilot. Needed later to click and type into REDCap. Turn it off any time to block all automated input."],
+  ["Screen Recording", "System Settings > Privacy & Security > Screen & System Audio Recording. Turn on ChartPilot. Lets ChartPilot read the Epic/Citrix window with on-device text recognition. Restart ChartPilot after turning it on."],
   ["Check your institution's rules", "Confirm screen capture and input automation are allowed on this computer and in your Citrix session. ChartPilot will not try to get around blocks."],
   ["Create your study", "Use the Study menu at the top and pick + New study (for example COBTT)."],
   ["Install the Chrome extension (do this before adding forms)", "From the download page get ChartPilot-Chrome-Extension.zip and unzip it. In Chrome go to chrome://extensions, turn on Developer mode (top right), click Load unpacked, and pick the unzipped folder. Pin it from the puzzle icon."],
@@ -196,10 +212,6 @@ function TestInput({ f, vals, set }: { f: RedcapField; vals: Record<string, stri
     <option value="" />{f.choices.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}</select>;
   if (f.type === "descriptive" || f.type === "calc") return null;
   return <input value={vals[f.variable] ?? ""} onChange={(e) => set({ ...vals, [f.variable]: e.target.value })} />;
-}
-
-function NotBuilt({ name }: { name: string }) {
-  return <><h1>{name}</h1><div className="card"><p>Not built yet. See DEVELOPMENT_STATUS.md for the milestone plan.</p></div></>;
 }
 
 function Reviews({ v, setV, dict }: { v: Vault; setV: (f: (v: Vault) => Vault) => void; dict: Dictionary | null }) {
