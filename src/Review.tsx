@@ -8,14 +8,17 @@ import { parseStamp, windowFrom } from "./core/time";
 import { reconcile, TxEvent, EventKind } from "./core/transfusion";
 import example from "../studies/example.json";
 
-type Entry = { state: FieldState | ""; value: string; source: string; time: string; excerpt: string; searched: string };
+export type TxRow = Omit<TxEvent, "start"> & { startRaw: string; qtyRaw: string };
+export interface ReviewState { id: string; form: string; entries: Record<string, Entry>; tx: TxRow[]; anchor: string; endH: string; updated: string }
+export const newReview = (id: string, form: string): ReviewState => ({ id, form, entries: {}, tx: [], anchor: "", endH: "24", updated: new Date().toISOString() });
+export type Entry = { state: FieldState | ""; value: string; source: string; time: string; excerpt: string; searched: string };
 const blank = (): Entry => ({ state: "", value: "", source: "", time: "", excerpt: "", searched: "" });
 const STATES: FieldState[] = ["POPULATED", "NOT_FOUND", "NOT_DOCUMENTED", "UNVERIFIED", "CONFLICT"];
 
-export default function Review({ dict }: { dict: Dictionary | null }) {
-  const [study, setStudy] = useState<Study>(example as Study);
-  const [form, setForm] = useState(dict?.forms[0] ?? "");
-  const [e, setE] = useState<Record<string, Entry>>({});
+export const exampleStudy = example as Study;
+export default function Review({ dict, study, setStudy, r, setR }: { dict: Dictionary | null; study: Study; setStudy: (s: Study) => void; r: ReviewState; setR: (f: (r: ReviewState) => ReviewState) => void }) {
+  const e = r.entries, form = r.form;
+  const setForm = (form: string) => setR((x) => ({ ...x, form }));
   const [sel, setSel] = useState("");
   const [chart, setChart] = useState("");
   const [tab, setTab] = useState<"fields" | "transfusion" | "report">("fields");
@@ -31,7 +34,7 @@ export default function Review({ dict }: { dict: Dictionary | null }) {
   }
   const formFields = dict.fields.filter((f) => f.form === form && !["descriptive", "calc", "file", "sql"].includes(f.type));
   const shown = formFields.filter((f) => visibility(f.branching, vals) !== "hidden");
-  const upd = (v: string, p: Partial<Entry>) => setE((s) => ({ ...s, [v]: { ...(s[v] ?? blank()), ...p } }));
+  const upd = (v: string, p: Partial<Entry>) => setR((x) => ({ ...x, entries: { ...x.entries, [v]: { ...(x.entries[v] ?? blank()), ...p } } }));
   const strat = study.fields.find((s) => s.variable === sel);
   const issues = crossCheck(formFields, vals, []);
   const done = shown.filter((f) => e[f.variable]?.state).length;
@@ -44,14 +47,14 @@ export default function Review({ dict }: { dict: Dictionary | null }) {
 
   return (<>
     <div className="row" style={{ justifyContent: "space-between" }}>
-      <h1 style={{ margin: 0 }}>Review</h1>
+      <h1 style={{ margin: 0 }}>Review: {r.id}</h1>
       <div className="row" style={{ margin: 0 }}>
         <label className="muted small">Study rules <input type="file" accept=".json" onChange={async (ev) => {
           const f = ev.target.files?.[0]; if (f) try { setStudy(JSON.parse(await f.text())); } catch { alert("Not valid study JSON"); } }} /></label>
         <select value={form} onChange={(ev) => setForm(ev.target.value)}>{dict.forms.map((f) => <option key={f}>{f}</option>)}</select>
       </div>
     </div>
-    <p className="muted small">Study: {study.name}. {done}/{shown.length} fields resolved. Nothing here is saved to disk. Closing the app clears it.</p>
+    <p className="muted small">Study: {study.name}. {done}/{shown.length} fields resolved. Saved encrypted on this Mac as you type. Chart text is never saved.</p>
     <div className="tabs">{(["fields", "transfusion", "report"] as const).map((t) => <button key={t} className={t === tab ? "nav on" : "nav"} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}</div>
 
     {tab === "fields" && <div className="split">
@@ -80,7 +83,7 @@ export default function Review({ dict }: { dict: Dictionary | null }) {
       </div>
     </div>}
 
-    {tab === "transfusion" && <Transfusion study={study} />}
+    {tab === "transfusion" && <Transfusion study={study} r={r} setR={setR} />}
 
     {tab === "report" && <Report fields={shown} e={e} issues={issues} copy={copy} copied={copied} fill={fillJson()} />}
   </>);
@@ -126,10 +129,12 @@ function Hits({ text, terms }: { text: string; terms: string[] }) {
   return <div className="small" style={{ marginTop: 8 }}>{lines.length ? lines.slice(0, 50).map(({ l, i }) => <div key={i} className="hit"><span className="muted">L{i + 1}</span> {l}</div>) : <span className="muted">No lines match the search terms.</span>}</div>;
 }
 
-function Transfusion({ study }: { study: Study }) {
+function Transfusion({ study, r, setR }: { study: Study; r: ReviewState; setR: (f: (r: ReviewState) => ReviewState) => void }) {
   const R = study.transfusion;
-  const [ev, setEv] = useState<(Omit<TxEvent, "start"> & { startRaw: string; qtyRaw: string })[]>([]);
-  const [anchor, setAnchor] = useState(""), [endH, setEndH] = useState("24");
+  const { tx: ev, anchor, endH } = r;
+  const setEv = (tx: TxRow[]) => setR((x) => ({ ...x, tx }));
+  const setAnchor = (anchor: string) => setR((x) => ({ ...x, anchor }));
+  const setEndH = (endH: string) => setR((x) => ({ ...x, endH }));
   const a = parseStamp(anchor);
   const res = useMemo(() => a && R ? reconcile(ev.map((x) => ({ ...x, start: parseStamp(x.startRaw), quantity: x.qtyRaw ? Number(x.qtyRaw) : undefined })), R, windowFrom(a, 0, Number(endH) * 60)) : null, [ev, anchor, endH, R]);
   if (!R) return <div className="card">Study rules have no transfusion section.</div>;

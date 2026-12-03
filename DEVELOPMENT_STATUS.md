@@ -1,6 +1,7 @@
 # Development Status
 
-## Works now (v0.3.0)
+## Works now (v0.4.0)
+- Encrypted saving: passphrase lock screen, AES-256-GCM with PBKDF2 (600k iterations), autosave while you type, multiple reviews by study record ID (warns if it looks like an MRN), inactivity lock (5 to 60 min, default 15) that clears decrypted data from memory, Lock now button. Chart text is never saved. Tested in Chromium: no plaintext in storage, wrong passphrase refused, data survives reload.
 - Review workspace: per-form fields with live branching, value checks, evidence (source, time, searched locations, excerpt), five states, search strategy panel, chart-text term search, transfusion log with reconciled counts, report with counts, CSV export (excerpts off by default), REDCap fill data.
 - Chrome extension: fills text, dropdown, radio, yes/no and checkbox fields, re-reads each to verify, handles fields revealed by branching, refuses to overwrite existing values unless allowed, never saves. Tested against a mock REDCap form in Chromium, not yet a live REDCap instance.
 
@@ -21,7 +22,7 @@
 
 ## Not built yet
 Every other section in the sidebar says "Not built yet". In milestone order:
-- M1 remainder: encrypted SQLite storage, inactivity lock, audit log, resource monitor.
+- M1 remainder: audit log, resource monitor. (Storage is encrypted webview storage, not SQLite yet.)
 - M3 screen intelligence: screen capture, Apple Vision OCR, Accessibility API reading.
 - M4 automation: input control, orange overlay, TAKEOVER and STOP with global hotkeys.
 - M5 training (10 patients), M6 wiring engines to real screen text (engines exist, no chart input yet), M7 XLSX support, registry file backup and write, Obsidian export, M8 hardening.
@@ -32,6 +33,6 @@ Every other section in the sidebar says "Not built yet". In milestone order:
 - App is unsigned, so macOS Gatekeeper warns on first open (see README).
 - Branching functions (`datediff`, `sum`, `if`, smart variables beyond event prefix) are not evaluated yet.
 
-- Review data is in memory only (no encrypted storage yet), so an unfinished review is lost when the app closes.
+- Forgotten passphrase means the saved reviews cannot be recovered (by design).
 - Chart reading is manual (you look at Epic, or paste copied text). No screen capture or OCR yet.
 - Mac builds run only when the version in `src-tauri/tauri.conf.json` changes. Tests run on every push.

@@ -33,7 +33,7 @@ You need to be signed in to GitHub if this repo is private.
 ## How to do a chart review
 
 1. In ChartPilot, load your REDCap data dictionary (REDCap Configuration).
-2. Open **Start Review** and pick the form (instrument).
+2. Open **Start Review**, type the study record ID (not the MRN), click **Open review**, and pick the form (instrument).
 3. Work through the fields with Epic open. For each one, enter the value, source, time, and where you searched, or mark it Not found, Not documented, Unverified or Conflict. Fields that depend on other answers appear on their own, like REDCap.
 4. Paste chart text into the Chart text box to find lines matching the study's search terms.
 5. Log blood products on the **Transfusion** tab to get reconciled counts for the time window.
@@ -41,7 +41,7 @@ You need to be signed in to GitHub if this repo is private.
 7. Open the REDCap form in Chrome, click the ChartPilot extension, paste, click **Fill and verify**.
 8. Check the form yourself and save in REDCap. ChartPilot never saves or submits.
 
-Nothing you enter in a review is saved to disk. Closing the app clears it.
+Reviews save automatically, encrypted with the passphrase you create on first launch. If you forget it, the saved reviews cannot be recovered. The app locks after 15 minutes idle (change it in Settings). Pasted chart text is never saved.
 
 ## Build it yourself
 
