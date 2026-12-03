@@ -32,6 +32,7 @@ export default function App() {
   const [key, setKey] = useState<CryptoKey | null>(null);
   const [v, setV] = useState<Vault>(emptyVault);
   const [loadErr, setLoadErr] = useState("");
+  const [addingStudy, setAddingStudy] = useState(false), [studyName, setStudyName] = useState("");
   useEffect(() => { (async () => {
     try {
       const k = await deviceKey(), stored = localStorage.getItem(VKEY);
@@ -57,7 +58,8 @@ export default function App() {
     catch { return c; } // rule text looked like an identifier: not stored
   });
   const studyReviews = Object.entries(v.reviews).filter(([k]) => k.startsWith(v.active + "/")).map(([, r]) => r);
-  const newStudy = () => { const n = prompt("Study name (e.g. COBTT)")?.trim(); if (n) setV((x) => ({ ...x, active: n, current: "", studies: x.studies[n] ? x.studies : { ...x.studies, [n]: { dict: null, rules: exampleStudy } } })); };
+  const newStudy = () => { setAddingStudy(true); };
+  const saveStudy = () => { const n = studyName.trim(); if (n) setV((x) => ({ ...x, active: n, current: "", studies: x.studies[n] ? x.studies : { ...x.studies, [n]: { dict: null, rules: exampleStudy } } })); setStudyName(""); setAddingStudy(false); };
   const setT = (f: (t: Tracker) => Tracker) => setV((x) => ({ ...x, tracker: f(x.tracker ?? emptyTracker()) }));
   const r = v.reviews[v.current];
   const setR = (f: (r: ReviewState) => ReviewState) => setV((x) => ({ ...x, reviews: { ...x.reviews, [x.current]: { ...f(x.reviews[x.current]), updated: new Date().toISOString() } } }));
@@ -76,6 +78,8 @@ export default function App() {
             {Object.keys(v.studies).map((n) => <option key={n}>{n}</option>)}
             <option value="+">+ New study</option>
           </select>
+          {addingStudy && <><input autoFocus placeholder="Study name (e.g. COBTT)" value={studyName} onChange={(e) => setStudyName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") saveStudy(); if (e.key === "Escape") setAddingStudy(false); }} />
+            <button className="primary" disabled={!studyName.trim()} onClick={saveStudy}>Create</button><button onClick={() => setAddingStudy(false)}>Cancel</button></>}
           {dict && <span className="muted small">{dict.fields.length} variables, {dict.forms.length} forms</span>}
         </div>
         {loadErr && <div className="card err">{loadErr}</div>}
@@ -160,7 +164,7 @@ function RedcapConfig({ dict, setDict }: { dict: Dictionary | null; setDict: (d:
     try {
       const name = (dict?.forms.length ?? 0) ? `form_${(dict?.forms.length ?? 0) + 1}` : "form_1";
       const fromExt = text.trim().startsWith('{"chartpilot"'), isDict = /^\uFEFF?"?Variable \/ Field Name/i.test(text.trim());
-      const add = parsePasted(html, text, fromExt || isDict ? name : (prompt("Name this form (as in REDCap)", name)?.trim() || name));
+      const add = parsePasted(html, text, fromExt || isDict ? name : (name));
       const d = isDict ? add : mergeForm(dict, add);
       setDict(d); setForm(add.forms[0]); setErr(""); setVals({});
       setMsg(`Saved ${add.fields.length} variables from ${add.forms.join(", ")}.`);

@@ -26,13 +26,15 @@ function TaskCol({ title, kind, t, setT, projects }: { title: string; kind: Task
 }
 
 export function TrackerPage({ t, setT, studies }: { t: Tracker; setT: (f: (t: Tracker) => Tracker) => void; studies: string[] }) {
-  const [open, setOpen] = useState<string>(""), [q, setQ] = useState("");
+  const [open, setOpen] = useState<string>(""), [q, setQ] = useState(""), [newName, setNewName] = useState("");
+  const create = () => { const name = newName.trim(); if (!name) return; const np = newProject({ name }); setT((x) => ({ ...x, projects: [np, ...x.projects] })); setNewName(""); setOpen(np.id); };
   const p = t.projects.find((x) => x.id === open);
   if (p) return <ProjectView p={p} t={t} setT={setT} back={() => setOpen("")} studies={studies} />;
   const shown = t.projects.filter((x) => (x.name + x.shortId + x.pi + x.leadCenter).toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.updated.localeCompare(a.updated));
   return <><h1>Research Tracker</h1>
     <div className="row"><input placeholder="Search projects" value={q} onChange={(e) => setQ(e.target.value)} />
-      <button className="primary" onClick={() => { const name = prompt("Project name")?.trim(); if (name) { const np = newProject({ name }); setT((x) => ({ ...x, projects: [np, ...x.projects] })); setOpen(np.id); } }}>New project</button></div>
+      <input placeholder="New project name" value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") create(); }} />
+      <button className="primary" disabled={!newName.trim()} onClick={create}>New project</button></div>
     {!t.projects.length && <div className="card muted">No projects yet. Add one with New project, or import your old tracker in Settings (drag the file in).</div>}
     <div className="bubbles">{shown.map((x) => <div key={x.id} className="bubble" onClick={() => setOpen(x.id)}>
       <div className="btitle">{x.name}</div><div className="muted small">{[x.shortId, x.leadCenter, x.pi].filter(Boolean).join(" · ")}</div>
