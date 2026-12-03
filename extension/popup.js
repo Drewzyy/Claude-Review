@@ -49,15 +49,33 @@ async function fillPage(data, overwrite) {
   return out;
 }
 
-document.getElementById("go").onclick = async () => {
-  const outEl = document.getElementById("out");
-  let data;
-  try { data = JSON.parse(document.getElementById("d").value); } catch { outEl.innerHTML = '<p class="bad">Not valid fill data.</p>'; return; }
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+function readPage() {
+  const f = document.querySelector("#form") || document.body;
+  const name = new URLSearchParams(location.search).get("page") || document.querySelector("#form")?.getAttribute("name") || "";
+  if (!document.querySelector('input[name="redcap_csrf_token"]') && !f.querySelector('[name$="___radio"], [id$="-tr"]')) return null;
+  return { form: name, html: f.outerHTML };
+}
+const outEl = document.getElementById("out");
+const show = (cls, msg) => (outEl.innerHTML = `<p class="${cls}">${msg}</p>`);
+async function tab() { const [t] = await chrome.tabs.query({ active: true, currentWindow: true }); return t; }
+
+document.getElementById("read").onclick = async () => {
   try {
-    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fillPage, args: [data, document.getElementById("ow").checked] });
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: (await tab()).id }, func: readPage });
+    if (!result) return show("bad", "No REDCap form found on this page. Open the record's form first.");
+    await navigator.clipboard.writeText(JSON.stringify({ chartpilot: "form", form: result.form, html: result.html }));
+    show("ok", `Copied form "${result.form || "unnamed"}". In ChartPilot, open REDCap Configuration and click Paste from clipboard.`);
+  } catch (e) { show("bad", e.message); }
+};
+
+document.getElementById("go").onclick = async () => {
+  let data;
+  try { data = JSON.parse(await navigator.clipboard.readText()); } catch { return show("bad", "Clipboard does not have ChartPilot fill data. In ChartPilot: Review > Report > Copy fill data, then try again."); }
+  if (!data || typeof data !== "object" || data.chartpilot) return show("bad", "Clipboard does not have ChartPilot fill data. In ChartPilot: Review > Report > Copy fill data.");
+  try {
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: (await tab()).id }, func: fillPage, args: [data, document.getElementById("ow").checked] });
     const bad = result.filter((r) => r.s !== "ok").length;
     outEl.innerHTML = `<p class="${bad ? "warn" : "ok"}">${result.length - bad} verified, ${bad} need attention. Nothing was saved.</p>` +
       result.map((r) => `<div class="r"><span class="${r.s}">${r.s === "ok" ? "OK" : r.s === "bad" ? "FAIL" : "CHECK"}</span> <b>${r.v}</b> <span class="m">${r.m}</span></div>`).join("");
-  } catch (e) { outEl.innerHTML = `<p class="bad">${e.message}</p>`; }
+  } catch (e) { show("bad", e.message); }
 };

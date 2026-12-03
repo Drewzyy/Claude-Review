@@ -5,10 +5,10 @@ button{background:#7aa2ff;color:#0b0d12;border:0;border-radius:6px;padding:6px 1
 .ok{color:#4cc38a}.bad{color:#ff6b6b}.warn{color:#ff9a3c}.m{color:#8b8f98}div.r{padding:2px 0;border-bottom:1px solid #2e3036}
 </style></head><body>
 <b>ChartPilot REDCap Filler</b>
-<p class="m">Open the REDCap form, paste the fill data from ChartPilot (Review &gt; Report &gt; Copy fill data), click Fill. Check the form yourself, then save in REDCap.</p>
-<textarea id="d" placeholder='{"txa":{"type":"yesno","value":"1"}}'></textarea>
-<label class="m"><input type="checkbox" id="ow"> Overwrite fields that already have a different value</label><br>
-<button id="go">Fill and verify</button>
+<p class="m">With a REDCap form open in this tab:</p>
+<button id="read">Read this form</button> <span class="m">copies it for ChartPilot (REDCap Configuration &gt; Paste)</span><br>
+<button id="go">Fill from ChartPilot</button> <span class="m">after Copy fill data in ChartPilot</span><br>
+<label class="m"><input type="checkbox" id="ow"> Overwrite fields that already have a different value</label>
 <div id="out"></div>
 <script src="popup.js"></script>
 </body></html>

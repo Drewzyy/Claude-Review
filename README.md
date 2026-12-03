@@ -8,8 +8,6 @@ Current version is an early build. See DEVELOPMENT_STATUS.md for what works toda
 
 **Download link:** https://github.com/drewzyy/claude-review/releases/latest
 
-You need to be signed in to GitHub if this repo is private.
-
 1. Open the link above.
 2. Under **Assets**, click the file ending in `.dmg` (for example `ChartPilot_0.1.0_universal.dmg`). Works on Apple Silicon (M1, M2, M3) and Intel.
 3. Open the downloaded `.dmg` and drag **ChartPilot** into **Applications**.
@@ -32,16 +30,21 @@ You need to be signed in to GitHub if this repo is private.
 
 ## How to do a chart review
 
-1. In ChartPilot, load your REDCap data dictionary (REDCap Configuration).
-2. Open **Start Review**, type the study record ID (not the MRN), click **Open review**, and pick the form (instrument).
-3. Work through the fields with Epic open. For each one, enter the value, source, time, and where you searched, or mark it Not found, Not documented, Unverified or Conflict. Fields that depend on other answers appear on their own, like REDCap.
-4. Paste chart text into the Chart text box to find lines matching the study's search terms.
-5. Log blood products on the **Transfusion** tab to get reconciled counts for the time window.
-6. On **Report**, click **Copy fill data**.
-7. Open the REDCap form in Chrome, click the ChartPilot extension, paste, click **Fill and verify**.
-8. Check the form yourself and save in REDCap. ChartPilot never saves or submits.
+1. Pick your study from the **Study** menu at the top (or **+ New study**).
+2. Add forms: open the form in REDCap in Chrome, click the extension, click **Read this form**, then in ChartPilot go to **REDCap Configuration** and click **Paste from clipboard**. Loading the data dictionary CSV as well adds branching logic.
+3. Open **Start Review**, type the study record ID (not the MRN), click **Open review**, and pick the form (instrument).
+4. Work through the fields with Epic open. For each one, enter the value, source, time, and where you searched, or mark it Not found, Not documented, Unverified or Conflict. Fields that depend on other answers appear on their own, like REDCap.
+5. Paste chart text into the Chart text box to find lines matching the study's search terms.
+6. Log blood products on the **Transfusion** tab to get reconciled counts for the time window.
+7. On **Report**, click **Copy fill data**.
+8. Open the REDCap form in Chrome, click the extension, click **Fill from ChartPilot**.
+9. Check the form yourself and save in REDCap. ChartPilot never saves or submits.
 
-Reviews save automatically, encrypted with the passphrase you create on first launch. If you forget it, the saved reviews cannot be recovered. The app locks after 15 minutes idle (change it in Settings). Pasted chart text is never saved.
+Reviews save automatically, encrypted with a key kept on your Mac. Keep your Mac login password, screen lock and FileVault on, since anyone who can log into your Mac account can open the app. Pasted chart text is never saved.
+
+## Updating
+
+Click the circle arrow next to the version number. ChartPilot checks for a new version, asks you, installs it and restarts. Your reviews are kept. If automatic update is not available it offers to open the download page.
 
 ## Build it yourself
 

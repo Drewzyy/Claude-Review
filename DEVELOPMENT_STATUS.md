@@ -1,7 +1,11 @@
 # Development Status
 
-## Works now (v0.4.0)
-- Encrypted saving: passphrase lock screen, AES-256-GCM with PBKDF2 (600k iterations), autosave while you type, multiple reviews by study record ID (warns if it looks like an MRN), inactivity lock (5 to 60 min, default 15) that clears decrypted data from memory, Lock now button. Chart text is never saved. Tested in Chromium: no plaintext in storage, wrong passphrase refused, data survives reload.
+## Works now (v0.5.0)
+- Studies: Study menu at the top, several studies each with their own forms, rules and reviews.
+- Add a form without a dictionary: extension Read this form, or copy the page yourself, then Paste from clipboard. Format is detected automatically (extension capture, page HTML, or dictionary CSV text). Pasted forms have no branching logic; the dictionary CSV adds it.
+- Update button (circle next to version): checks signed release, asks, installs, restarts. Falls back to opening the download page. Needs the TAURI_SIGNING_PRIVATE_KEY repo secret for signed update files.
+- Encrypted saving with a device key (AES-256-GCM, non-extractable key in IndexedDB), no passphrase at the user's request. Protection relies on the Mac login and FileVault. Multiple reviews per study by record ID. Chart text is never saved.
+- Extension: Read this form, Fill from ChartPilot (reads clipboard, no pasting).
 - Review workspace: per-form fields with live branching, value checks, evidence (source, time, searched locations, excerpt), five states, search strategy panel, chart-text term search, transfusion log with reconciled counts, report with counts, CSV export (excerpts off by default), REDCap fill data.
 - Chrome extension: fills text, dropdown, radio, yes/no and checkbox fields, re-reads each to verify, handles fields revealed by branching, refuses to overwrite existing values unless allowed, never saves. Tested against a mock REDCap form in Chromium, not yet a live REDCap instance.
 
@@ -33,6 +37,6 @@ Every other section in the sidebar says "Not built yet". In milestone order:
 - App is unsigned, so macOS Gatekeeper warns on first open (see README).
 - Branching functions (`datediff`, `sum`, `if`, smart variables beyond event prefix) are not evaluated yet.
 
-- Forgotten passphrase means the saved reviews cannot be recovered (by design).
+- No app-level lock: anyone logged into the Mac account can open saved reviews.
 - Chart reading is manual (you look at Epic, or paste copied text). No screen capture or OCR yet.
 - Mac builds run only when the version in `src-tauri/tauri.conf.json` changes. Tests run on every push.

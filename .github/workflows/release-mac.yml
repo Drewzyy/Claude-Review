@@ -19,15 +19,23 @@ jobs:
         with: { workspaces: src-tauri }
       - run: npm ci
       - run: npm test
+      - name: Updater signing (only if the key secret is set)
+        id: sign
+        env: { K: "${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}" }
+        run: |
+          if [ -n "$K" ]; then echo 'cfg=--config {"bundle":{"createUpdaterArtifacts":true}}' >> "$GITHUB_OUTPUT"; else echo "cfg=" >> "$GITHUB_OUTPUT"; fi
       - uses: tauri-apps/tauri-action@v0
-        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          TAURI_SIGNING_PRIVATE_KEY: "${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}"
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
           tagName: v__VERSION__
           releaseName: ChartPilot v__VERSION__
           releaseBody: "Mac download: open the Assets list below and click the .dmg file. Install steps are in the README."
           releaseDraft: false
           prerelease: false
-          args: --target universal-apple-darwin
+          args: --target universal-apple-darwin ${{ steps.sign.outputs.cfg }}
       - name: Attach Chrome extension
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
         run: |
