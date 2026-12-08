@@ -73,3 +73,10 @@ A new Mac build is made automatically by GitHub Actions (`.github/workflows/rele
 - Open a project and type or dictate in the Update box. Read update shows what it understood (statuses, stage, people to email or waiting on). Untick anything wrong, then Apply. The text is always saved to the project history.
 - The engine is keyword matching on your Mac. Nothing is sent anywhere.
 - Import an old tracker in Settings: drop its backup .json (best) or saved .html page. Must email and Waiting lists are not in those files, so add them again.
+
+## 0.9.0: simpler app
+Four sections: **Projects**, **Chart Review**, **Training**, **Settings**.
+- **Projects**: every project as a card. Open one to type an update, drop files and emails (eml, pdf, docx, txt, REDCap dictionary or page, registry xlsx/csv) or paste email text. New items wait at the top; click Read them, check the preview, Apply.
+- **Chart Review**: per study tabs for Reviews, REDCap form, Registry and Autopilot. Autopilot sends accepted values to the Chrome extension, which fills the open REDCap page under an orange tint, fills questions that appear as answers change, and never clicks Save. Move the mouse or press a key to take over.
+- **Settings**: setup steps, Chrome extension pairing code, Discord alerts, Outlook sign-in, import/export, activity.
+Nothing uses AI or API credits.

@@ -1,1 +1,1 @@
-{"identifier":"default","windows":["main","overlay","control"],"permissions":["core:default","updater:default","process:allow-restart","opener:default","dialog:default"]}
+{"identifier":"default","windows":["main","overlay","control"],"permissions":["core:default","updater:default","process:allow-restart","opener:default","dialog:default",{"identifier":"http:default","allow":[{"url":"https://discord.com/api/webhooks/*"},{"url":"https://discordapp.com/api/webhooks/*"},{"url":"https://login.microsoftonline.com/*"},{"url":"https://graph.microsoft.com/*"}]}]}

@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "ChartPilot REDCap Filler",
-  "version": "0.8.2",
-  "description": "Reads the open REDCap form into ChartPilot and fills it from ChartPilot, verifying each field. Never saves or submits. Works offline.",
+  "version": "0.9.0",
+  "description": "Reads the open REDCap form into ChartPilot and fills it from ChartPilot (autopilot), verifying each field. Never saves or submits.",
   "permissions": [
     "activeTab",
     "scripting",
+    "storage",
     "clipboardRead",
     "clipboardWrite"
   ],
@@ -15,5 +16,15 @@
   },
   "icons": {
     "128": "icon.png"
+  },
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
   }
 }

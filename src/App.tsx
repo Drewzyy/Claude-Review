@@ -1,11 +1,18 @@
-import { TrackerPage, TrackerImport } from "./Tracker";
-import { Tracker, emptyTracker } from "./core/tracker";
-import { useEffect, useMemo, useState } from "react";
+import { TrackerPage, TrackerImport, TrackerHooks } from "./Tracker";
+import { Tracker, Project, ProjectDoc, emptyTracker, uid, ymd } from "./core/tracker";
+import { loadSealed, saveSealed } from "./core/store";
+import { Intake } from "./Intake";
+import type { IntakeItem } from "./core/intake";
+import Connections, { ConnSettings } from "./Connections";
+import { sendDiscord, projectUpdatedMessage, urgencyDigest, shouldSendDigest } from "./core/discord";
+import { matchMailToProjects } from "./core/outlook";
+import { useBridgeInbox, Pairing, AutopilotPanel, InboxMsg, FillReport } from "./Autopilot";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { parseDictionary, Dictionary, RedcapField } from "./core/redcap";
 import { visibility } from "./core/branching";
 import Review, { ReviewState, newReview, exampleStudy } from "./Review";
 import { Study, cleanRules } from "./core/study";
-import { seal, open, Sealed, deviceKey } from "./core/vault";
+import { seal, open, deviceKey } from "./core/vault";
 
 import { parsePasted, mergeForm } from "./core/pasteform";
 import UpdateButton from "./Update";
@@ -15,7 +22,7 @@ import { Routes } from "./Auto";
 import { RuleSet, empty as emptyRules, propose, record } from "./core/learning";
 
 interface StudyCfg { dict: Dictionary | null; rules: Study; learning?: RuleSet; registry?: RegCfg; routes?: Route[] }
-interface Vault { studies: Record<string, StudyCfg>; active: string; reviews: Record<string, ReviewState>; current: string; activity?: { t: string; what: string }[]; obsidian?: string; tracker?: Tracker }
+interface Vault { studies: Record<string, StudyCfg>; active: string; reviews: Record<string, ReviewState>; current: string; activity?: { t: string; what: string }[]; obsidian?: string; tracker?: Tracker; conn?: ConnSettings }
 const VKEY = "cp.vault";
 const emptyVault = (): Vault => ({ studies: {}, active: "", reviews: {}, current: "" });
 // v0.4 saved one dict at top level: move it into a study
@@ -23,29 +30,63 @@ const cleanAll = (v: Vault): Vault => ({ ...v, studies: Object.fromEntries(Objec
 const migrate = (x: any): Vault => x.studies ? cleanAll({ ...emptyVault(), ...x })
   : { ...emptyVault(), reviews: x.reviews ?? {}, studies: x.dict ? { "My study": { dict: x.dict, rules: cleanRules(x.study, exampleStudy) } } : {}, active: x.dict ? "My study" : "" };
 
-const NAV = ["Research Tracker", "Dashboard", "Setup", "REDCap Configuration", "Start Review", "Training Center", "Patient Registry",
-  "Obsidian Integration", "Activity History", "Settings"] as const;
+const NAV = ["Projects", "Chart Review", "Training", "Settings"] as const;
 type Page = (typeof NAV)[number];
+type ReviewTab = "Reviews" | "REDCap form" | "Registry" | "Autopilot";
 
 export default function App() {
-  const [page, setPage] = useState<Page>(localStorage.getItem("cp.setupDone") ? "Dashboard" : "Setup");
+  const [page, setPage] = useState<Page>("Projects");
+  const [tab, setTab] = useState<ReviewTab>("Reviews");
   const [key, setKey] = useState<CryptoKey | null>(null);
   const [v, setV] = useState<Vault>(emptyVault);
-  const [loadErr, setLoadErr] = useState("");
+  const [loadErr, setLoadErr] = useState(""), [saveErr, setSaveErr] = useState(""), [toast, setToast] = useState("");
   const [addingStudy, setAddingStudy] = useState(false), [studyName, setStudyName] = useState("");
+  const [report, setReport] = useState<FillReport | null>(null);
   useEffect(() => { (async () => {
     try {
-      const k = await deviceKey(), stored = localStorage.getItem(VKEY);
-      if (stored) { try { setV(migrate(await open<any>(k, JSON.parse(stored) as Sealed))); }
-        catch { localStorage.setItem(VKEY + ".unreadable", stored); setLoadErr("Older saved data could not be opened and was set aside. Starting fresh."); } }
+      const k = await deviceKey(), stored = await loadSealed();
+      if (stored) { try { setV(migrate(await open<any>(k, stored))); }
+        catch { localStorage.setItem(VKEY + ".unreadable", JSON.stringify(stored)); setLoadErr("Older saved data could not be opened and was set aside. Starting fresh."); } }
       setKey(k);
     } catch (e) { setLoadErr(`Secure storage unavailable: ${(e as Error).message}. Nothing will be saved.`); }
   })(); }, []);
   useEffect(() => {
     if (!key) return;
-    const t = setTimeout(async () => localStorage.setItem(VKEY, JSON.stringify(await seal(key, new Uint8Array(0), v))), 400);
+    const t = setTimeout(async () => { try { await saveSealed(await seal(key, new Uint8Array(0), v)); setSaveErr(""); } catch (e) { setSaveErr(`Not saved: ${(e as Error).message}. Your last changes are only in memory.`); } }, 400);
     return () => clearTimeout(t);
   }, [v, key]);
+  // Urgency digest to Discord while the app is open
+  useEffect(() => {
+    const tick = async () => {
+      const c = v.conn; if (!c?.notifyDigest || !c.discordUrl || !shouldSendDigest(c.lastDigest, new Date(), c.digestHours ?? 24)) return;
+      const msg = urgencyDigest(v.tracker ?? emptyTracker(), ymd(new Date()));
+      if (msg) await sendDiscord(c.discordUrl, msg);
+      setV((x) => ({ ...x, conn: { ...x.conn, lastDigest: new Date().toISOString() } }));
+    };
+    if (!key) return; tick(); const id = setInterval(tick, 10 * 60 * 1000); return () => clearInterval(id);
+  }, [key, v.conn?.notifyDigest, v.conn?.discordUrl, v.conn?.digestHours, v.conn?.lastDigest]);
+  const addDocs = useCallback((projectId: string, docs: ProjectDoc[]) => setV((x) => {
+    const t = x.tracker ?? emptyTracker();
+    return { ...x, tracker: { ...t, projects: t.projects.map((p) => p.id === projectId ? { ...p, docs: [...(p.docs ?? []), ...docs], updated: new Date().toISOString() } : p) } };
+  }), []);
+  // What the Chrome extension sends
+  const onInbox = useCallback((m: InboxMsg) => {
+    if (m.kind === "result") { setReport(m as FillReport); return; }
+    if (m.kind === "redcap_form" && typeof m.html === "string") {
+      setV((x) => { if (!x.active) return x; const c = x.studies[x.active];
+        try { const add = parsePasted(m.html, "", typeof m.form === "string" && m.form ? m.form : "form"); return { ...x, studies: { ...x.studies, [x.active]: { ...c, dict: mergeForm(c.dict, add) } } }; } catch { return x; } });
+      setToast(v.active ? `Added a REDCap form to ${v.active}.` : "Pick a study under Chart Review first, then send the form again."); return;
+    }
+    if (m.kind === "email" || m.kind === "page") {
+      const projects = (v.tracker ?? emptyTracker()).projects;
+      const mail = { id: uid(), subject: String(m.subject ?? m.title ?? ""), from: String(m.from ?? ""), received: String(m.date ?? ""), bodyPreview: "", text: String(m.text ?? "") };
+      const hit = matchMailToProjects([mail], projects)[0]?.projectId ?? projects.find((p) => p.chartpilotStudy && p.chartpilotStudy === v.active)?.id;
+      if (!hit) { setToast("Got it, but could not tell which project it belongs to. Put the project name or study number in it, or drop it into the project."); return; }
+      addDocs(hit, [{ id: uid(), name: mail.subject || (m.kind === "email" ? "Email" : "Web page"), kind: m.kind, text: `${mail.subject}\n${mail.text}`.slice(0, 200000), added: new Date().toISOString(), source: m.kind === "email" ? `Outlook: ${mail.from}` : "Chrome page" }]);
+      setToast(`Added to ${projects.find((p) => p.id === hit)?.name}. Open the project and click Read them.`);
+    }
+  }, [v.active, v.tracker, addDocs]);
+  useBridgeInbox(onInbox);
   if (!key && !loadErr) return <div className="lock muted">Loading</div>;
   const cfg = v.studies[v.active], dict = cfg?.dict ?? null;
   const setCfg = (f: (c: StudyCfg) => StudyCfg) => setV((x) => ({ ...x, studies: { ...x.studies, [x.active]: f(x.studies[x.active]) } }));
@@ -58,69 +99,97 @@ export default function App() {
     catch { return c; } // rule text looked like an identifier: not stored
   });
   const studyReviews = Object.entries(v.reviews).filter(([k]) => k.startsWith(v.active + "/")).map(([, r]) => r);
+  const ensureStudy = (n: string) => setV((x) => ({ ...x, active: n, current: x.active === n ? x.current : "", studies: x.studies[n] ? x.studies : { ...x.studies, [n]: { dict: null, rules: exampleStudy } } }));
   const newStudy = () => { setAddingStudy(true); };
-  const saveStudy = () => { const n = studyName.trim(); if (n) setV((x) => ({ ...x, active: n, current: "", studies: x.studies[n] ? x.studies : { ...x.studies, [n]: { dict: null, rules: exampleStudy } } })); setStudyName(""); setAddingStudy(false); };
+  const saveStudy = () => { const n = studyName.trim(); if (n) ensureStudy(n); setStudyName(""); setAddingStudy(false); };
   const setT = (f: (t: Tracker) => Tracker) => setV((x) => ({ ...x, tracker: f(x.tracker ?? emptyTracker()) }));
+  const setConn = (c: ConnSettings) => setV((x) => ({ ...x, conn: c }));
   const r = v.reviews[v.current];
   const setR = (f: (r: ReviewState) => ReviewState) => setV((x) => ({ ...x, reviews: { ...x.reviews, [x.current]: { ...f(x.reviews[x.current]), updated: new Date().toISOString() } } }));
+  const studyFor = (p: Project) => p.chartpilotStudy || p.shortId || p.name;
+  const linkStudy = (p: Project, n: string) => setT((t) => ({ ...t, projects: t.projects.map((q) => q.id === p.id ? { ...q, chartpilotStudy: n } : q) }));
+  const openChartReview = (p: Project) => { const n = studyFor(p); ensureStudy(n); if (!p.chartpilotStudy) linkStudy(p, n); setPage("Chart Review"); };
+  const intake = (p: Project, items: IntakeItem[]) => {
+    const docs: ProjectDoc[] = items.filter((i) => i.doc.text && !["dictionary", "redcap_form"].includes(i.doc.kind))
+      .map((i) => ({ id: i.doc.id || uid(), name: i.doc.name, kind: i.doc.kind, text: i.doc.text.slice(0, 500000), added: i.doc.added || new Date().toISOString(), reviewed: i.doc.kind === "registry" }));
+    if (docs.length) addDocs(p.id, docs);
+    const forms = items.filter((i) => i.dict);
+    if (forms.length) {
+      const n = studyFor(p);
+      setV((x) => { const c = x.studies[n] ?? { dict: null, rules: exampleStudy }; let d = c.dict;
+        for (const f of forms) d = f.doc.kind === "dictionary" ? f.dict! : mergeForm(d, f.dict!);
+        const t = x.tracker ?? emptyTracker();
+        return { ...x, studies: { ...x.studies, [n]: { ...c, dict: d } }, tracker: { ...t, projects: t.projects.map((q) => q.id === p.id ? { ...q, chartpilotStudy: n } : q) } }; });
+    }
+    const notes = items.filter((i) => i.note).map((i) => `${i.doc.name}: ${i.note}`);
+    setToast(`Added ${docs.length} item(s)${forms.length ? ` and ${forms.length} REDCap form(s)` : ""} to ${p.name}.${notes.length ? " " + notes.join(" ") : ""}`);
+  };
+  const hooks: TrackerHooks = {
+    onApplied: (p, applied) => { const c = v.conn; if (c?.notifyUpdates && c.discordUrl && applied.length) sendDiscord(c.discordUrl, projectUpdatedMessage(p, applied)).then((res) => { if (!res.ok) setToast(`Discord: ${res.error}`); }); },
+    extra: (p) => <>
+      <div className="card"><h3>Files and emails</h3>
+        <p className="muted small">Drop anything about this project: emails (.eml or pasted), PDFs, Word files, the REDCap data dictionary, REDCap pages, the registry spreadsheet. New items show up at the top; click Read them to update the project.</p>
+        <Intake onItems={(items) => intake(p, items)} />
+        {!!p.docs?.length && <div className="small">{p.docs.slice().reverse().slice(0, 30).map((d) => <div key={d.id} className="tlog">{d.reviewed ? "" : "• "}<b>{d.name}</b> <span className="muted">{d.kind}, {new Date(d.added).toLocaleDateString()}{d.source ? `, ${d.source}` : ""}</span>{" "}
+          <button className="pill" onClick={() => setT((t) => ({ ...t, projects: t.projects.map((q) => q.id === p.id ? { ...q, docs: (q.docs ?? []).filter((y) => y.id !== d.id) } : q) }))}>remove</button></div>)}</div>}
+      </div>
+      <div className="card row"><h3 style={{ margin: 0 }}>Chart review</h3>
+        <span className="muted small">{p.chartpilotStudy ? `${v.studies[p.chartpilotStudy]?.dict?.fields.length ?? 0} REDCap variables` : "No REDCap form yet. Drop the data dictionary or a REDCap page above, or add it in Chart Review."}</span>
+        <button className="primary" onClick={() => openChartReview(p)}>Open chart review</button></div>
+    </>,
+  };
   return (
     <div className="app">
       <aside>
         <div className="brand">ChartPilot <span className="ver">{__APP_VERSION__}</span> <UpdateButton /></div>
         {NAV.map((n) => <button key={n} className={n === page ? "nav on" : "nav"} onClick={() => setPage(n)}>{n}</button>)}
-        <div className="local"><span className="dot" /> Local only. No network. Saved encrypted.</div>
+        <div className="local"><span className="dot" /> Runs on this Mac. Saved encrypted.{v.conn?.discordUrl ? " Discord gets project names and dates only." : ""}</div>
       </aside>
       <main>
-        <div className="topbar">
+        {page === "Chart Review" && <div className="topbar">
           <span className="muted small">Study</span>
           <select value={v.active} onChange={(e) => e.target.value === "+" ? newStudy() : setV((x) => ({ ...x, active: e.target.value, current: "" }))}>
             {!v.active && <option value="">None yet</option>}
             {Object.keys(v.studies).map((n) => <option key={n}>{n}</option>)}
             <option value="+">+ New study</option>
           </select>
-          {addingStudy && <><input autoFocus placeholder="Study name (e.g. COBTT)" value={studyName} onChange={(e) => setStudyName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") saveStudy(); if (e.key === "Escape") setAddingStudy(false); }} />
+          {addingStudy && <><input autoFocus placeholder="Study name" value={studyName} onChange={(e) => setStudyName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") saveStudy(); if (e.key === "Escape") setAddingStudy(false); }} />
             <button className="primary" disabled={!studyName.trim()} onClick={saveStudy}>Create</button><button onClick={() => setAddingStudy(false)}>Cancel</button></>}
           {dict && <span className="muted small">{dict.fields.length} variables, {dict.forms.length} forms</span>}
-        </div>
+        </div>}
         {loadErr && <div className="card err">{loadErr}</div>}
-        {page === "Dashboard" && <Dashboard dict={dict} go={setPage} />}
-        {page === "Setup" && <Setup done={() => { localStorage.setItem("cp.setupDone", "1"); setPage("Dashboard"); }} />}
-        {page === "REDCap Configuration" && (v.active ? <RedcapConfig dict={dict} setDict={(d) => setCfg((c) => ({ ...c, dict: d }))} />
-          : <><h1>REDCap Configuration</h1><div className="card">Create a study first. <button className="primary" onClick={newStudy}>New study</button></div></>)}
-        {page === "Start Review" && (r ? <><button className="pill" onClick={() => setV((x) => ({ ...x, current: "" }))}>All reviews</button>
-          <Review dict={dict} study={cfg?.rules ?? exampleStudy} setStudy={(rules) => setCfg((c) => ({ ...c, rules }))} r={r} setR={setR} rules={rules} learn={learn} log={log} routes={cfg?.routes ?? []} /></>
-          : <Reviews v={v} setV={setV} dict={dict} />)}
-        {page === "Research Tracker" && <TrackerPage t={v.tracker ?? emptyTracker()} setT={setT} studies={Object.keys(v.studies)} />}
-        {page === "Settings" && <><Settings /><TrackerImport t={v.tracker ?? emptyTracker()} setT={setT} /></>}
-        {page === "Training Center" && <><Training rules={rules} setRules={setRules} reviews={studyReviews} dict={dict} />
-          {cfg && <Routes routes={cfg.routes ?? []} setRoutes={(routes) => setCfg((c) => ({ ...c, routes }))} />}</>}
-        {page === "Activity History" && <Activity items={v.activity ?? []} />}
-        {page === "Patient Registry" && (cfg ? <RegistryPage dict={dict} reviews={studyReviews} cfg={cfg.registry ?? { path: "", idCol: "", map: {} }} setCfg={(registry) => setCfg((c) => ({ ...c, registry }))} log={log} />
-          : <><h1>Patient Registry</h1><div className="card">Create a study first.</div></>)}
-        {page === "Obsidian Integration" && (cfg ? <Obsidian study={cfg.rules} name={v.active} rules={rules} vaultPath={v.obsidian ?? ""} setVaultPath={(obsidian) => setV((x) => ({ ...x, obsidian }))} log={log} />
-          : <><h1>Obsidian Integration</h1><div className="card">Create a study first.</div></>)}
-        
+        {saveErr && <div className="card err">{saveErr}</div>}
+        {toast && <div className="card ok row">{toast}<button className="pill" onClick={() => setToast("")}>ok</button></div>}
+        {page === "Projects" && <>
+          {!localStorage.getItem("cp.setupDone") && <div className="card row">First time on this Mac? <button className="primary" onClick={() => setPage("Settings")}>Set up</button></div>}
+          <TrackerPage t={v.tracker ?? emptyTracker()} setT={setT} studies={Object.keys(v.studies)} hooks={hooks} /></>}
+        {page === "Chart Review" && <>
+          <h1>Chart Review</h1>
+          <div className="row">{(["Reviews", "REDCap form", "Registry", "Autopilot"] as ReviewTab[]).map((t) => <button key={t} className={t === tab ? "pill on" : "pill"} onClick={() => setTab(t)}>{t}</button>)}</div>
+          {!v.active ? <div className="card">Pick or create a study at the top, or open a project and click Open chart review. <button className="primary" onClick={newStudy}>New study</button></div> : <>
+            {tab === "Reviews" && (r ? <><button className="pill" onClick={() => setV((x) => ({ ...x, current: "" }))}>All reviews</button>
+              <Review dict={dict} study={cfg?.rules ?? exampleStudy} setStudy={(rules) => setCfg((c) => ({ ...c, rules }))} r={r} setR={setR} rules={rules} learn={learn} log={log} routes={cfg?.routes ?? []} /></>
+              : <Reviews v={v} setV={setV} dict={dict} />)}
+            {tab === "REDCap form" && <RedcapConfig dict={dict} setDict={(d) => setCfg((c) => ({ ...c, dict: d }))} />}
+            {tab === "Registry" && <RegistryPage dict={dict} reviews={studyReviews} cfg={cfg?.registry ?? { path: "", idCol: "", map: {} }} setCfg={(registry) => setCfg((c) => ({ ...c, registry }))} log={log} />}
+            {tab === "Autopilot" && <><Pairing /><AutopilotPanel study={v.active} r={r ?? null} report={report} /></>}
+          </>}
+        </>}
+        {page === "Training" && (cfg ? <><Training rules={rules} setRules={setRules} reviews={studyReviews} dict={dict} />
+          <Routes routes={cfg.routes ?? []} setRoutes={(routes) => setCfg((c) => ({ ...c, routes }))} /></>
+          : <><h1>Training</h1><div className="card">Open a project's chart review first.</div></>)}
+        {page === "Settings" && <>
+          <Settings />
+          <Setup done={() => { localStorage.setItem("cp.setupDone", "1"); setToast("Setup saved."); setPage("Projects"); }} />
+          <Pairing />
+          <Connections cfg={v.conn ?? {}} setCfg={setConn} tracker={v.tracker ?? emptyTracker()} onMailUpdates={(items) => { for (const it of items) addDocs(it.projectId, [{ id: uid(), name: it.text.split("\n")[0].slice(0, 120) || "Email", kind: "email", text: it.text, added: new Date().toISOString(), source: it.source }]); }} />
+          <TrackerImport t={v.tracker ?? emptyTracker()} setT={setT} />
+          {cfg && <Obsidian study={cfg.rules} name={v.active} rules={rules} vaultPath={v.obsidian ?? ""} setVaultPath={(obsidian) => setV((x) => ({ ...x, obsidian }))} log={log} />}
+          <Activity items={v.activity ?? []} />
+        </>}
       </main>
     </div>
   );
-}
-
-function Dashboard({ dict, go }: { dict: Dictionary | null; go: (p: Page) => void }) {
-  const stat = (k: string, v: string | number) => <div className="stat"><div className="k">{k}</div><div className="v">{v}</div></div>;
-  return (<>
-    <h1>Dashboard</h1>
-    <div className="stats">
-      {stat("REDCap config", dict ? `${dict.fields.length} fields` : "None loaded")}
-      {stat("Forms", dict ? dict.forms.length : 0)}
-      {stat("Registry", "Not connected")}
-      {stat("Automation", "Off")}
-    </div>
-    <div className="card">
-      <h2>Next step</h2>
-      {dict ? <p>Dictionary loaded. <button className="primary" onClick={() => go("Start Review")}>Start review</button></p>
-        : <p>Load your REDCap data dictionary to start. <button className="primary" onClick={() => go("REDCap Configuration")}>Load dictionary</button></p>}
-    </div>
-  </>);
 }
 
 const STEPS = [
@@ -234,8 +303,8 @@ function Reviews({ v, setV, dict }: { v: Vault; setV: (f: (v: Vault) => Vault) =
   const list = Object.entries(v.reviews).filter(([k]) => k.startsWith(v.active + "/") || (!k.includes("/") && v.active === "My study")).map(([k, r]) => ({ ...r, key: k })).sort((a, b) => b.updated.localeCompare(a.updated));
   const looksLikeId = /^\d{6,}$/.test(id.trim());
   const start = () => { const rid = id.trim(), k = `${v.active}/${rid}`; if (!rid || !dict) return; setV((x) => ({ ...x, current: k, reviews: x.reviews[k] ? x.reviews : { ...x.reviews, [k]: newReview(rid, dict.forms[0] ?? "") } })); };
-  if (!dict) return <><h1>Start Review</h1><div className="card">Load a REDCap data dictionary first (REDCap Configuration).</div></>;
-  return <><h1>Start Review</h1>
+  if (!dict) return <><h2>Reviews</h2><div className="card">Add the REDCap form first: open the REDCap form tab above, or drop the data dictionary into the project.</div></>;
+  return <><h2>Reviews</h2>
     <div className="card row">
       <input placeholder="Study ID / record ID (not MRN)" value={id} onChange={(e) => setId(e.target.value)} onKeyDown={(e) => e.key === "Enter" && start()} />
       <button className="primary" onClick={start}>Open review</button>

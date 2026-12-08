@@ -1,0 +1,57 @@
+import { useEffect, useState } from "react";
+import { bridgeInfo, bridgeTake, bridgeSetPlan, bridgeClearPlan } from "./core/bridge";
+import type { ReviewState } from "./Review";
+
+export interface InboxMsg { kind: string; [k: string]: any }
+export interface FillReport { filled?: string[]; mismatched?: string[]; missing?: string[]; blank?: string[]; url?: string }
+
+/** Polls the local bridge and routes what the Chrome extension sends. Mounted once in App so messages are never lost. */
+export function useBridgeInbox(handle: (m: InboxMsg) => void) {
+  useEffect(() => {
+    let on = true;
+    const tick = async () => { try { for (const m of await bridgeTake()) if (m && typeof m === "object") handle(m.kind === "result" ? { ...(m.data ?? {}), kind: "result" } : m); } catch { /* bridge not running */ } };
+    const id = setInterval(() => on && tick(), 1500);
+    return () => { on = false; clearInterval(id); };
+  }, [handle]);
+}
+
+export function Pairing() {
+  const [info, setInfo] = useState<{ port: number; token: string; running: boolean } | null>(null), [msg, setMsg] = useState("");
+  useEffect(() => { bridgeInfo().then(setInfo).catch(() => setInfo(null)); }, []);
+  return <div className="card"><h3>Chrome extension connection</h3>
+    {!info?.running ? <div className="muted small">The connection only runs in the installed Mac app.</div> : <>
+      <div className="small">Pairing code: <span className="mono">{info.token}</span></div>
+      <div className="row"><button className="primary" onClick={async () => { try { await navigator.clipboard.writeText(info.token); setMsg("Copied. In Chrome, click the ChartPilot extension, paste it in Pairing code, click Save."); } catch { setMsg("Select the code above and press Cmd+C."); } }}>Copy pairing code</button>
+        <span className="muted small">The code changes each time ChartPilot opens, so pair again after a restart.</span></div>
+      {msg && <div className="ok small">{msg}</div>}</>}
+  </div>;
+}
+
+/** Values the review has filled (POPULATED) become the plan the extension types into REDCap. */
+export const planFrom = (study: string, r: ReviewState) => ({
+  study, record: r.id, form: r.form,
+  values: Object.fromEntries(Object.entries(r.entries).filter(([, e]) => e.state === "POPULATED" && e.value !== "").map(([k, e]) => [k, e.value])),
+});
+
+export function AutopilotPanel({ study, r, report }: { study: string; r: ReviewState | null; report: FillReport | null }) {
+  const [msg, setMsg] = useState("");
+  const plan = r ? planFrom(study, r) : null, n = plan ? Object.keys(plan.values).length : 0;
+  return <div className="card"><h3>REDCap autopilot</h3>
+    <ol className="small">
+      <li>Open the patient in Epic (Citrix). Use Read Epic or Auto-find in the review below and accept the values.</li>
+      <li>Click <b>Send to REDCap</b>.</li>
+      <li>In Chrome open the same record in REDCap, click the ChartPilot extension, then <b>Autopilot on this tab</b>. The page turns orange while it fills. Move the mouse or press any key to take over.</li>
+      <li>Questions that appear after an answer are filled as they show up. It never clicks Save: check the page and save it yourself.</li>
+    </ol>
+    <div className="row">
+      <button className="primary" disabled={!n} onClick={async () => { try { await bridgeSetPlan({ plan }); setMsg(`Sent ${n} values for record ${plan!.record}.`); } catch (e) { setMsg(`Not sent: ${(e as Error).message}`); } }}>Send to REDCap ({n} values)</button>
+      <button onClick={async () => { await bridgeClearPlan().catch(() => {}); setMsg("Cleared."); }}>Clear</button>
+      {!r && <span className="muted small">Open a review first.</span>}
+    </div>
+    {msg && <div className="small">{msg}</div>}
+    {report && <div className="small"><b>Last fill</b>: {report.filled?.length ?? 0} filled
+      {!!report.mismatched?.length && <span className="err">, check: {report.mismatched.join(", ")}</span>}
+      {!!report.missing?.length && <span className="muted">, not on that page: {report.missing.join(", ")}</span>}
+      {!!report.blank?.length && <span className="muted">, left blank for you: {report.blank.join(", ")}</span>}</div>}
+  </div>;
+}

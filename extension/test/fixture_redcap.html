@@ -1,0 +1,37 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Synthetic REDCap-like form</title></head>
+<body>
+<form id="form" name="demo_form" method="post">
+<input type="hidden" name="redcap_csrf_token" value="synthetic">
+<table>
+<tr sq_id="subj_note"><td class="labelrc">Subject note</td><td><input type="text" name="subj_note"></td></tr>
+<tr sq_id="initials"><td class="labelrc">Initials (page forces upper case)</td><td><input type="text" name="initials"></td></tr>
+<tr sq_id="visit_type"><td class="labelrc">Visit type</td><td><select name="visit_type"><option value=""></option><option value="1">Screening</option><option value="2">Follow-up</option></select></td></tr>
+<tr sq_id="has_event"><td class="labelrc">Event occurred?</td><td>
+  <input type="radio" name="has_event___radio" id="he1" value="1"><label for="he1">Yes</label>
+  <input type="radio" name="has_event___radio" id="he0" value="0"><label for="he0">No</label>
+  <input type="hidden" name="has_event" value=""></td></tr>
+<tr sq_id="event_desc" style="display:none"><td class="labelrc">Describe event</td><td><input type="text" name="event_desc"></td></tr>
+<tr sq_id="event_sev" style="display:none"><td class="labelrc">Severity</td><td><select name="event_sev"><option value=""></option><option value="1">Mild</option><option value="2">Severe</option></select></td></tr>
+<tr sq_id="symptoms"><td class="labelrc">Symptoms</td><td>
+  <input type="checkbox" name="__chk__symptoms_RC_1" id="s1"><label for="s1">Headache</label>
+  <input type="checkbox" name="__chk__symptoms_RC_2" id="s2"><label for="s2">Nausea</label>
+  <input type="checkbox" name="__chk__symptoms_RC_3" id="s3"><label for="s3">Fatigue</label></td></tr>
+<tr sq_id="notes_extra"><td class="labelrc">Extra notes (no plan value)</td><td><textarea name="notes_extra"></textarea></td></tr>
+</table>
+<button type="button" name="submit-btn-saverecord" id="save1">Save &amp; Exit Form</button>
+<input type="button" id="save2" value="Save &amp; Go To Next Page">
+<input type="submit" id="save3" value="Save Record">
+</form>
+<script>
+(function () {
+  const show = (id, on) => { document.querySelector('tr[sq_id="' + id + '"]').style.display = on ? "" : "none"; };
+  document.querySelectorAll('input[name="has_event___radio"]').forEach(function (r) {
+    r.addEventListener("change", function () { show("event_desc", r.value === "1" && r.checked); });
+  });
+  // second-level branching: severity appears once a description exists
+  document.querySelector('input[name="event_desc"]').addEventListener("change", function (e) { show("event_sev", e.target.value !== ""); });
+  document.querySelector('input[name="initials"]').addEventListener("change", function (e) { e.target.value = e.target.value.toUpperCase(); });
+})();
+</script>
+</body></html>

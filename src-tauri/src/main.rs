@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 mod auto;
+mod bridge;
 
 static LAST_HASH: AtomicU64 = AtomicU64::new(0);
 
@@ -85,6 +86,7 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_http::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _sc, ev| {
@@ -93,13 +95,15 @@ fn main() {
                 .build(),
         )
         .setup(|app| {
+            bridge::start();
             use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
             let sc = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Period);
             auto::HOTKEY_OK.store(app.global_shortcut().register(sc).is_ok(), Ordering::SeqCst);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![capture_text, read_text, write_text, read_b64, write_b64,
-            auto::auto_click, auto::auto_scroll, auto::auto_set, auto::auto_status, auto::overlay])
+            auto::auto_click, auto::auto_scroll, auto::auto_set, auto::auto_status, auto::overlay,
+            bridge::bridge_info, bridge::bridge_take, bridge::bridge_set_plan, bridge::bridge_clear_plan])
         .run(tauri::generate_context!())
         .expect("error while running ChartPilot");
 }
