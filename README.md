@@ -80,3 +80,7 @@ Four sections: **Projects**, **Chart Review**, **Training**, **Settings**.
 - **Chart Review**: per study tabs for Reviews, REDCap form, Registry and Autopilot. Autopilot sends accepted values to the Chrome extension, which fills the open REDCap page under an orange tint, fills questions that appear as answers change, and never clicks Save. Move the mouse or press a key to take over.
 - **Settings**: setup steps, Chrome extension pairing code, Discord alerts, Outlook sign-in, import/export, activity.
 Nothing uses AI or API credits.
+
+## 0.9.1: Epic traversal
+Routes in Training can now include a **search** step (point to a box, give the text; the app types it and presses Enter) and a **scroll** step. A route clicks tabs you taught, searches, and scrolls through pages of a chart, checking the patient banner before every step and stopping if it changes or you move the mouse. It refuses to type or click action words (Sign, Order, Accept, Close).
+Screen reads are never saved: the screenshot is deleted right after text is read, and the text stays in memory. The overlay and takeover are always visible; ChartPilot does not hide from or work around any monitoring.

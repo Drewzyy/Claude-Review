@@ -2,7 +2,8 @@
 // never types, never clicks risky words, and stops if the patient banner changes.
 import { Obs } from "./extract";
 
-export interface Step { label: string; x: number; y: number; expect?: string } // x,y: normalized top-left coords of the taught click
+// x,y: normalized top-left coords of the taught click. kind: click a tab (default), search = click then type + Enter, scroll = move the view.
+export interface Step { label: string; x: number; y: number; expect?: string; kind?: "click" | "search" | "scroll"; text?: string; lines?: number }
 export interface Route { name: string; steps: Step[]; approved: boolean; scrollPages: number }
 export const BLOCK = /\b(sign|signed|submit|order|orders|accept|discontinue|delete|cosign|refuse|close|log ?out|sign ?out|exit|cancel|remove|verify|release|send|print|new note|edit)\b/i;
 
@@ -30,7 +31,7 @@ export function sameBanner(a: string, b: string): boolean {
   return (2 * inter) / (A.size + B.size) >= 0.8; // tolerate small OCR noise, not a different patient
 }
 
-export interface Deps { read(): Promise<Obs[]>; click(x: number, y: number): Promise<void>; scroll(lines: number): Promise<void>; sleep(ms: number): Promise<void>; stopped(): boolean; status(s: string): void }
+export interface Deps { read(): Promise<Obs[]>; click(x: number, y: number): Promise<void>; scroll(lines: number): Promise<void>; type(text: string, enter: boolean): Promise<void>; sleep(ms: number): Promise<void>; stopped(): boolean; status(s: string): void }
 export interface RunResult { ok: boolean; log: string[]; pages: string[][]; error?: string }
 
 export async function runRoute(r: Route, d: Deps, settleMs = 1500): Promise<RunResult> {
@@ -43,21 +44,30 @@ export async function runRoute(r: Route, d: Deps, settleMs = 1500): Promise<RunR
   for (const [i, st] of r.steps.entries()) {
     if (d.stopped()) return fail("stopped by you");
     if (!sameBanner(start, banner(screen))) return fail("patient banner changed");
-    d.status(`Step ${i + 1}/${r.steps.length}: opening ${st.label}`);
+    const kind = st.kind ?? "click";
+    if (kind === "scroll") {
+      d.status(`Step ${i + 1}/${r.steps.length}: scrolling`);
+      await d.scroll(st.lines ?? -8); await d.sleep(800); screen = await d.read();
+      if (!sameBanner(start, banner(screen))) return fail("patient banner changed");
+      log.push(`Scrolled ${st.lines ?? -8} lines`); continue;
+    }
+    if (kind === "search" && st.text && BLOCK.test(st.text)) return fail(`refused to type "${st.text}": looks like an action, not a search`);
+    d.status(`Step ${i + 1}/${r.steps.length}: ${kind === "search" ? `searching ${st.label}` : `opening ${st.label}`}`);
     let ok = false;
     for (let attempt = 0; attempt < 2 && !ok; attempt++) {
       const at = findLabel(screen, st.label, st);
       if ("error" in at) { if (attempt) return fail(at.error); await d.sleep(settleMs); screen = await d.read(); if (!sameBanner(start, banner(screen))) return fail("patient banner changed"); continue; }
       if (d.stopped()) return fail("stopped by you");
       await d.click(at.x, at.y);
+      if (kind === "search") { await d.sleep(300); await d.type(st.text ?? "", true); }
       await d.sleep(settleMs);
       screen = await d.read();
       if (!sameBanner(start, banner(screen))) return fail("patient banner changed");
       const text = norm(screen.map((o) => o.text).join(" "));
       ok = !st.expect || text.includes(norm(st.expect));
-      log.push(`Clicked ${st.label}${ok ? "" : `, did not see "${st.expect}" yet`}`);
+      log.push(`${kind === "search" ? `Searched ${st.label} for "${st.text}"` : `Clicked ${st.label}`}${ok ? "" : `, did not see "${st.expect}" yet`}`);
     }
-    if (!ok) return fail(`after clicking ${st.label}, "${st.expect}" did not appear`);
+    if (!ok) return fail(`after ${kind === "search" ? "searching" : "clicking"} ${st.label}, "${st.expect}" did not appear`);
   }
   if (!sameBanner(start, banner(screen))) return fail("patient banner changed");
   let prev = "";

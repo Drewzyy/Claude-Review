@@ -26,6 +26,8 @@ mod mac {
     extern "C" {
         fn CGEventCreateScrollWheelEvent(source: *const c_void, units: u32, wheel_count: u32, wheel1: i32, ...) -> *mut c_void;
         fn CGEventPost(tap: u32, event: *mut c_void);
+        fn CGEventCreateKeyboardEvent(source: *const c_void, keycode: u16, keydown: bool) -> *mut c_void;
+        fn CGEventKeyboardSetUnicodeString(event: *mut c_void, len: u64, s: *const u16);
     }
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" { fn CFRelease(cf: *const c_void); }
@@ -43,6 +45,24 @@ mod mac {
     pub fn post_mouse(kind: CGEventType, p: CGPoint) -> Result<(), String> {
         let e = CGEvent::new_mouse_event(src()?, kind, p, CGMouseButton::Left).map_err(|_| "mouse event failed".to_string())?;
         e.post(CGEventTapLocation::HID);
+        Ok(())
+    }
+    /// Type unicode text into the focused field (Epic search box, etc). Presses Return at the end if `enter`.
+    pub fn post_type(text: &str, enter: bool) -> Result<(), String> {
+        unsafe {
+            for ch in text.chars() {
+                let u: Vec<u16> = ch.to_string().encode_utf16().collect();
+                for down in [true, false] {
+                    let e = CGEventCreateKeyboardEvent(std::ptr::null(), 0, down);
+                    if e.is_null() { return Err("keyboard event failed".into()); }
+                    CGEventKeyboardSetUnicodeString(e, u.len() as u64, u.as_ptr());
+                    CGEventPost(0, e); CFRelease(e);
+                }
+            }
+            if enter {
+                for down in [true, false] { let e = CGEventCreateKeyboardEvent(std::ptr::null(), 36 /* Return */, down); if !e.is_null() { CGEventPost(0, e); CFRelease(e); } }
+            }
+        }
         Ok(())
     }
     pub fn post_scroll(lines: i32) -> Result<(), String> {
@@ -95,6 +115,16 @@ pub async fn auto_scroll(app: AppHandle, lines: i32) -> Result<(), String> {
     { guard(&app)?; return mac::post_scroll(lines.clamp(-20, 20)); }
     #[allow(unreachable_code)]
     { let _ = (&app, lines); Err("Automation is only available on macOS".into()) }
+}
+
+/// Types text into whatever field is focused (e.g. an Epic search box). Same guard as clicks: stops if you move the mouse or hit STOP.
+#[tauri::command]
+pub async fn auto_type(app: AppHandle, text: String, enter: bool) -> Result<(), String> {
+    if text.chars().count() > 200 { return Err("text too long".into()); }
+    #[cfg(target_os = "macos")]
+    { guard(&app)?; return mac::post_type(&text, enter); }
+    #[allow(unreachable_code)]
+    { let _ = (&app, text, enter); Err("Automation is only available on macOS".into()) }
 }
 
 /// Start (clears STOP, remembers cursor) or stop automation.

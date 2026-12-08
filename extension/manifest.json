@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ChartPilot REDCap Filler",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Reads the open REDCap form into ChartPilot and fills it from ChartPilot (autopilot), verifying each field. Never saves or submits.",
   "permissions": [
     "activeTab",

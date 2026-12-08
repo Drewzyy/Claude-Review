@@ -27,13 +27,13 @@ describe("banner", () => {
 });
 
 function fake(screens: Obs[][], stopAfter = Infinity) {
-  let i = 0, clicks = 0; const clicked: string[] = [];
+  let i = 0, clicks = 0; const clicked: string[] = [], typed: string[] = [];
   const d: Deps = {
     read: async () => screens[Math.min(i, screens.length - 1)],
     click: async (x, y) => { clicks++; clicked.push(`${x.toFixed(2)},${y.toFixed(2)}`); i++; },
-    scroll: async () => { i++; }, sleep: async () => {}, stopped: () => clicks >= stopAfter, status: () => {},
+    scroll: async () => { i++; }, type: async (t: string) => { typed.push(t); i++; }, sleep: async () => {}, stopped: () => clicks >= stopAfter, status: () => {},
   };
-  return { d, clicked };
+  return { d, clicked, get typed() { return typed; } };
 }
 const route: Route = { name: "Labs", approved: true, scrollPages: 2, steps: [{ label: "Chart Review", x: 0.13, y: 0.3, expect: "Encounters" }, { label: "Labs", x: 0.23, y: 0.35, expect: "Lactate" }] };
 const s0 = [...BANNER, box("Chart Review", 0.1, 0.3)];
@@ -57,5 +57,17 @@ describe("runRoute", () => {
     expect((await runRoute(route, fake([s0, s0, s0, s0]).d, 0)).error).toMatch(/did not appear|Could not find/);
     expect((await runRoute(route, fake([s0, s1, s2], 1).d, 0)).error).toMatch(/stopped by you/);
     expect((await runRoute({ ...route, approved: false }, fake([s0]).d, 0)).error).toMatch(/not approved/);
+  });
+
+  it("search step clicks then types and Enter; refuses action words", async () => {
+    const r: Route = { name: "Find", approved: true, scrollPages: 0, steps: [{ label: "Search", x: 0.5, y: 0.1, kind: "search", text: "troponin", expect: "Lactate" }] };
+    const f = fake([[...BANNER, box("Search", 0.5, 0.1)], [...BANNER, box("Lactate 4.1", 0.1, 0.5)]]);
+    const res = await runRoute(r, f.d, 0);
+    expect(res.ok).toBe(true);
+    expect(f.typed).toEqual(["troponin"]);
+    const bad: Route = { name: "Bad", approved: true, scrollPages: 0, steps: [{ label: "Search", x: 0.5, y: 0.1, kind: "search", text: "sign note", expect: "x" }] };
+    const f2 = fake([[...BANNER, box("Search", 0.5, 0.1)]]);
+    const res2 = await runRoute(bad, f2.d, 0);
+    expect(res2.ok).toBe(false); expect(f2.typed).toEqual([]);
   });
 });

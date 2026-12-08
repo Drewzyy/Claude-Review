@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "chartpilot"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
  "core-graphics 0.24.0",

@@ -102,7 +102,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![capture_text, read_text, write_text, read_b64, write_b64,
-            auto::auto_click, auto::auto_scroll, auto::auto_set, auto::auto_status, auto::overlay,
+            auto::auto_click, auto::auto_scroll, auto::auto_type, auto::auto_set, auto::auto_status, auto::overlay,
             bridge::bridge_info, bridge::bridge_take, bridge::bridge_set_plan, bridge::bridge_clear_plan])
         .run(tauri::generate_context!())
         .expect("error while running ChartPilot");
