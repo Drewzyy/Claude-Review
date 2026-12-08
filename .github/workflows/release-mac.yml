@@ -26,16 +26,27 @@ jobs:
           cp /tmp/ocr-arm src-tauri/binaries/cp-ocr-aarch64-apple-darwin
           cp /tmp/ocr-x86 src-tauri/binaries/cp-ocr-x86_64-apple-darwin
       - run: npm test
-      - name: Updater signing (only if the key secret is set)
+      - name: Updater signing (clean and verify the key; never blocks the DMG)
         id: sign
-        env: { K: "${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}" }
+        env:
+          K: "${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}"
+          P: "${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}"
         run: |
-          if [ -n "$K" ]; then echo 'cfg=--config {"bundle":{"createUpdaterArtifacts":true}}' >> "$GITHUB_OUTPUT"; else echo "cfg=" >> "$GITHUB_OUTPUT"; fi
+          echo "cfg=" >> "$GITHUB_OUTPUT"
+          [ -z "$K" ] && { echo "::warning::No signing key secret. Building without auto-update files."; exit 0; }
+          C=$(printf %s "$K" | tr -d '[:space:]' | grep -oE '^[A-Za-z0-9+/]+={0,2}' || true)
+          [ ${#C} -ne ${#K} ] && echo "::warning::Signing key secret had extra characters (often a trailing % from zsh). Cleaned it."
+          echo "::add-mask::$C"
+          echo hi > /tmp/probe.txt
+          if TAURI_SIGNING_PRIVATE_KEY="$C" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$P" npx tauri signer sign /tmp/probe.txt >/tmp/sign.log 2>&1; then
+            { echo "TAURI_SIGNING_PRIVATE_KEY=$C"; echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$P"; } >> "$GITHUB_ENV"
+            echo 'cfg=--config {"bundle":{"createUpdaterArtifacts":true}}' >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Signing key or password did not work: $(grep -i error /tmp/sign.log | head -1). Building without auto-update files."
+          fi
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
-          TAURI_SIGNING_PRIVATE_KEY: "${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}"
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
           tagName: v__VERSION__
           releaseName: ChartPilot v__VERSION__

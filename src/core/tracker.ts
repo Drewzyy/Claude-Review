@@ -21,8 +21,10 @@ export interface LogEntry { t: string; text: string; applied: string[] }
 export interface Project {
   id: string; name: string; shortId: string; leadCenter: string; pi: string; role: string;
   phase: number; irb: string; dua: string; redcap: string; notes: string; updated: string;
-  steps: Record<string, boolean>; log: LogEntry[]; chartpilotStudy?: string;
+  steps: Record<string, boolean>; log: LogEntry[]; chartpilotStudy?: string; docs?: ProjectDoc[];
 }
+/** Something absorbed into a project: an email, file or pasted note. reviewed = its update was read into the project. */
+export interface ProjectDoc { id: string; name: string; kind: string; text: string; added: string; reviewed?: boolean; source?: string }
 export interface Task { id: string; projectId: string | null; who: string; what: string; date: string; kind: "email" | "waiting" } // date: YYYY-MM-DD local
 export interface Tracker { projects: Project[]; tasks: Task[] }
 export const emptyTracker = (): Tracker => ({ projects: [], tasks: [] });

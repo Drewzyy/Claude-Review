@@ -1,7 +1,8 @@
+import { openDb } from "./store";
 // Passphrase-encrypted local storage. AES-256-GCM, key from PBKDF2-SHA256 (600k iterations).
 // The key lives only in memory while unlocked; nothing readable is written to disk.
 export interface Sealed { v: 1; salt: string; iv: string; ct: string }
-const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+const b64 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const ITER = 600_000;
 
@@ -25,11 +26,7 @@ export const saltOf = (s: Sealed) => unb64(s.salt);
 
 /** Device key: random AES key created once, stored non-extractable in IndexedDB. No passphrase. */
 export async function deviceKey(): Promise<CryptoKey> {
-  const db: IDBDatabase = await new Promise((res, rej) => {
-    const r = indexedDB.open("chartpilot", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("keys");
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-  });
+  const db = await openDb();
   const get = (): Promise<CryptoKey | undefined> => new Promise((res, rej) => {
     const q = db.transaction("keys").objectStore("keys").get("main"); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
   });

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, ReactNode } from "react";
+import { saveTextFile } from "./core/files";
 import { PHASES, STATUS, STEPS, Tracker, Project, Task, Parsed, newProject, parseUpdate, applyUpdate, importInto, daysBetween, ymd, uid } from "./core/tracker";
 
 const tone = (v: string) => /Approved|Executed|Complete|Access Granted|Data Entry/.test(v) ? "ok" : /N\/A|Not Started/.test(v) ? "" : "wait";
@@ -25,11 +26,12 @@ function TaskCol({ title, kind, t, setT, projects }: { title: string; kind: Task
   </div>;
 }
 
-export function TrackerPage({ t, setT, studies }: { t: Tracker; setT: (f: (t: Tracker) => Tracker) => void; studies: string[] }) {
+export interface TrackerHooks { onApplied?: (p: Project, applied: string[]) => void; extra?: (p: Project) => ReactNode }
+export function TrackerPage({ t, setT, studies, hooks = {} }: { t: Tracker; setT: (f: (t: Tracker) => Tracker) => void; studies: string[]; hooks?: TrackerHooks }) {
   const [open, setOpen] = useState<string>(""), [q, setQ] = useState(""), [newName, setNewName] = useState("");
   const create = () => { const name = newName.trim(); if (!name) return; const np = newProject({ name }); setT((x) => ({ ...x, projects: [np, ...x.projects] })); setNewName(""); setOpen(np.id); };
   const p = t.projects.find((x) => x.id === open);
-  if (p) return <ProjectView p={p} t={t} setT={setT} back={() => setOpen("")} studies={studies} />;
+  if (p) return <ProjectView p={p} t={t} setT={setT} back={() => setOpen("")} studies={studies} hooks={hooks} />;
   const shown = t.projects.filter((x) => (x.name + x.shortId + x.pi + x.leadCenter).toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.updated.localeCompare(a.updated));
   return <><h1>Research Tracker</h1>
     <div className="row"><input placeholder="Search projects" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -44,17 +46,30 @@ export function TrackerPage({ t, setT, studies }: { t: Tracker; setT: (f: (t: Tr
   </>;
 }
 
-function ProjectView({ p, t, setT, back, studies }: { p: Project; t: Tracker; setT: (f: (t: Tracker) => Tracker) => void; back: () => void; studies: string[] }) {
+function ProjectView({ p, t, setT, back, studies, hooks }: { p: Project; t: Tracker; setT: (f: (t: Tracker) => Tracker) => void; back: () => void; studies: string[]; hooks: TrackerHooks }) {
   const [text, setText] = useState(""), [parsed, setParsed] = useState<Parsed | null>(null);
   const [pc, setPc] = useState<boolean[]>([]), [pt, setPt] = useState<boolean[]>([]), [pd, setPd] = useState(true);
   const edit = (f: Partial<Project>) => setT((x) => ({ ...x, projects: x.projects.map((y) => y.id === p.id ? { ...y, ...f, updated: new Date().toISOString() } : y) }));
-  const read = () => { const r = parseUpdate(text, p); setParsed(r); setPc(r.changes.map((c) => !c.backward)); setPt(r.tasks.map(() => true)); setPd(true); };
-  const apply = () => { if (!parsed) return; setT((x) => applyUpdate(x, p.id, text, parsed, { changes: pc, tasks: pt, done: pd })); setText(""); setParsed(null); };
+  const [fromDocs, setFromDocs] = useState<string[]>([]);
+  const unread = (p.docs ?? []).filter((d) => !d.reviewed);
+  const readText = (tx: string) => { const r = parseUpdate(tx, p); setParsed(r); setPc(r.changes.map((c) => !c.backward)); setPt(r.tasks.map(() => true)); setPd(true); };
+  const read = () => { setFromDocs([]); readText(text); };
+  const readDocs = () => { const tx = unread.map((d) => d.text).join("\n\n"); setText(tx.slice(0, 20000)); setFromDocs(unread.map((d) => d.id)); readText(tx); };
+  const apply = () => {
+    if (!parsed) return;
+    const applied = parsed.changes.filter((_, i) => pc[i]).map((c) => `${c.label}: ${c.from || "(blank)"} → ${c.to}`);
+    const note = fromDocs.length ? `Read ${fromDocs.length} new item(s): ${unread.map((d) => d.name).join(", ").slice(0, 300)}` : text;
+    setT((x) => { const y = applyUpdate(x, p.id, note, parsed, { changes: pc, tasks: pt, done: pd });
+      return fromDocs.length ? { ...y, projects: y.projects.map((q) => q.id === p.id ? { ...q, docs: (q.docs ?? []).map((d) => fromDocs.includes(d.id) ? { ...d, reviewed: true } : d) } : q) } : y; });
+    hooks.onApplied?.(p, applied); setText(""); setParsed(null); setFromDocs([]);
+  };
   const steps = STEPS[PHASES[p.phase - 1]] ?? [];
   const F = (k: keyof Project, label: string) => <label className="tf">{label}<input value={String(p[k] ?? "")} onChange={(e) => edit({ [k]: e.target.value })} /></label>;
   const S = (k: "irb" | "dua" | "redcap", label: string) => <label className="tf">{label}<select value={p[k]} onChange={(e) => edit({ [k]: e.target.value })}>{STATUS[k].map((o) => <option key={o}>{o}</option>)}</select></label>;
   return <>
     <button className="pill" onClick={back}>All projects</button>
+    {unread.length > 0 && !parsed && <div className="card row"><b>{unread.length} new item(s) for this project</b> <span className="muted small">{unread.map((d) => d.name).join(", ").slice(0, 160)}</span>
+      <button className="primary" onClick={readDocs}>Read them</button></div>}
     <div className="card tupdate"><h3>Update</h3>
       <textarea rows={3} value={text} placeholder="Type or dictate what happened, e.g. IRB approved today. Need to email Dr. Lee about the DUA by Friday."
         onChange={(e) => { setText(e.target.value); setParsed(null); }} />
@@ -81,6 +96,7 @@ function ProjectView({ p, t, setT, back, studies }: { p: Project; t: Tracker; se
       <input type="checkbox" title="Done" onChange={() => setT((x) => ({ ...x, tasks: x.tasks.filter((y) => y.id !== k.id) }))} />{k.kind === "email" ? "Email" : "Waiting on"} <b>{k.who}</b> {k.what} ({k.date})</div>)}
       {!t.tasks.some((k) => k.projectId === p.id) && <div className="muted small">None.</div>}</div>
       <div className="card"><h3>Notes</h3><textarea rows={6} value={p.notes} onChange={(e) => edit({ notes: e.target.value })} /></div></div>
+    {hooks.extra?.(p)}
     <div className="card"><h3>History</h3>{p.log.map((l, i) => <div key={i} className="small tlog"><span className="muted">{new Date(l.t).toLocaleString()}</span> {l.text}{l.applied.length > 0 && <div className="muted">{l.applied.join("; ")}</div>}</div>)}
       {!p.log.length && <div className="muted small">No updates yet.</div>}</div>
     <button className="danger" onClick={() => { if (confirm(`Delete ${p.name}?`)) { setT((x) => ({ projects: x.projects.filter((y) => y.id !== p.id), tasks: x.tasks.filter((k) => k.projectId !== p.id) })); back(); } }}>Delete project</button>
@@ -94,7 +110,7 @@ export function TrackerImport({ t, setT }: { t: Tracker; setT: (f: (t: Tracker) 
     for (const f of [...files]) { try { const r = importInto(cur, f.name, await f.text()); cur = r.tracker; out.push(`${f.name}: ${r.added} added, ${r.merged} updated. ${r.note}`); } catch (e) { out.push(`${f.name}: ${(e as Error).message}`); } }
     setT(() => cur); setMsg(out.join("\n"));
   };
-  const exportJson = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(t, null, 1)], { type: "application/json" })); a.download = `research-tracker-${ymd(new Date())}.json`; a.click(); };
+  const exportJson = async () => { try { const path = await saveTextFile(`research-tracker-${ymd(new Date())}.json`, JSON.stringify(t, null, 1)); if (path) setMsg(`Saved backup to ${path}`); } catch (e) { setMsg(`Could not save: ${(e as Error).message}`); } };
   return <div className="card"><h3>Research Tracker import</h3>
     <div className={"drop" + (over ? " over" : "")} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); }}>
