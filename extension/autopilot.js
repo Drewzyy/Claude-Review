@@ -33,7 +33,7 @@
   function onResume() { if (S.tint) S.tint.style.display = ""; S.btnTake.style.display = ""; S.btnResume.style.display = "none"; S.list.textContent = ""; execute(); }
 
   function stopAll() {
-    if (S.ctl) S.ctl.detach();
+    if (S.ctl) { S.ctl.paused = true; S.ctl.token++; S.ctl.detach(); }
     if (S.root) S.root.remove();
     if (S.tint) S.tint.remove();
     S.root = S.tint = null; S.ctl = null;
@@ -67,9 +67,17 @@
     say("Autopilot: starting");
     const res = await g.CPFill.run(S.plan, { controller: ctl, onProgress: (p) => { if (!ctl.paused) say(`Autopilot: filling ${p.done}/${p.total}`); } });
     if (res.paused) return;
+    if (res.recordMismatch) {
+      if (S.tint) S.tint.style.display = "none";
+      S.btnTake.style.display = "none"; S.btnResume.style.display = "none";
+      say(`Plan is for record ${res.recordMismatch.plan} but this page is record ${res.recordMismatch.page} — not filling`);
+      S.list.textContent = "";
+      send({ type: "autopilot-off" });
+      return;
+    }
     const attention = res.mismatched.length;
     const touched = res.filled.length + attention;
-    if (touched === 0 && S.resume) { say("Autopilot is on. No planned fields on this page."); S.list.textContent = ""; if (S.tint) S.tint.style.display = "none"; return; }
+    if (touched === 0 && S.resume) { say("Autopilot is on. No planned fields on this page."); S.list.textContent = res.recordUnconfirmed ? "WARNING: Could not confirm the record on this page — check you are on the right patient." : ""; if (S.tint) S.tint.style.display = "none"; return; }
     if (S.tint) S.tint.style.display = "none";
     S.btnTake.style.display = "none";
     say("This page is done. Review it and click Save & Go To Next Page yourself; autopilot continues on the next page.");
@@ -77,6 +85,7 @@
     for (const d of res.details) if (d.s === "bad") lines.push(`CHECK ${d.name}: ${d.m}`);
     if (res.missing.length) lines.push(`Not on this page: ${res.missing.join(", ")}`);
     if (res.blank.length) lines.push(`Left blank for you: ${res.blank.join(", ")}`);
+    if (res.recordUnconfirmed) lines.unshift("WARNING: Could not confirm the record on this page — check you are on the right patient.");
     S.list.textContent = lines.join("\n");
     // No field values are ever sent: variable names only, and the URL without query string.
     send({ type: "bridge", path: "/result", method: "POST", body: { kind: "fill", url: location.origin + location.pathname, filled: res.filled, mismatched: res.mismatched, missing: res.missing, blank: res.blank } });

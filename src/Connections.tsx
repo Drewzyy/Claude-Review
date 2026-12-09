@@ -85,7 +85,7 @@ export default function Connections({ cfg, setCfg, tracker, onMailUpdates }: Pro
   return <>
     <div className="card">
       <h2>Discord notifications</h2>
-      <div className="muted small">In Discord: Channel &gt; Edit Channel &gt; Integrations &gt; Webhooks &gt; New Webhook &gt; Copy URL. Only project names, stages, status changes, counts and due dates are sent. Never email text, notes or patient data.</div>
+      <div className="muted small">In Discord: Channel &gt; Edit Channel &gt; Integrations &gt; Webhooks &gt; New Webhook &gt; Copy URL. Sent: project names, your collaborators' names (e.g. who to email), stages, status changes and due dates. Never patient data, email text or notes.</div>
       <input className="wide" placeholder="https://discord.com/api/webhooks/..." value={url} onChange={(e) => { upd({ discordUrl: e.target.value.trim() }); setTestMsg(null); }} />
       {url && !urlOk && <div className="err small">That is not a Discord webhook URL (https://discord.com/api/webhooks/...).</div>}
       <label className="chk"><input type="checkbox" checked={!!cfg.notifyUpdates} onChange={(e) => upd({ notifyUpdates: e.target.checked })} /> Notify when a project is updated</label>

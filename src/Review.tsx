@@ -61,8 +61,10 @@ export default function Review({ dict, study, setStudy, r, setR, rules, learn, l
     return () => { alive = false; window.removeEventListener("keydown", esc); log("Watch mode stopped"); };
   }, [watch]);
   const [tab, setTab] = useState<"fields" | "transfusion" | "report">("fields");
-  const [copied, setCopied] = useState("");
-  if (!dict) return <><h1>Start Review</h1><div className="card">Load a REDCap data dictionary first (REDCap Configuration).</div></>;
+  const [copied, setCopied] = useState(""), [ruleErr, setRuleErr] = useState("");
+  const lines = useMemo(() => chart.split(/\r?\n/).filter((l) => l.trim()), [chart]);
+  const [route, setRoute] = useState(""), [running, setRunning] = useState(false), [runLog, setRunLog] = useState<string[]>([]);
+  if (!dict) return <><h2>Reviews</h2><div className="card">Add the REDCap form first: open the REDCap form tab, or drop the data dictionary into the project.</div></>;
 
   // values REDCap would hold, for branching (checkbox values expand to var___code)
   const vals: Record<string, string> = {};
@@ -78,11 +80,9 @@ export default function Review({ dict, study, setStudy, r, setR, rules, learn, l
   const selField = dict.fields.find((f) => f.variable === sel);
   const learned = ranked(rules, sel).filter((x) => x.approved);
   const termsFor = (f: RedcapField) => { const st = study.fields.find((s) => s.variable === f.variable); return st?.terms.length ? st.terms : [...labelTerms(f.label), ...ranked(rules, f.variable).flatMap((x) => x.terms)]; };
-  const lines = useMemo(() => chart.split(/\r?\n/).filter((l) => l.trim()), [chart]);
   const candFor = (f: RedcapField) => findCandidates(lines, f, { variable: f.variable, primary: [], secondary: [], terms: termsFor(f), exclude: study.fields.find((s) => s.variable === f.variable)?.exclude }, f.variable === sel ? extra.split(",").map((t) => t.trim()) : []);
   const cands = selField ? candFor(selField) : [];
   const okRoutes = routes.filter((x) => x.approved);
-  const [route, setRoute] = useState(""), [running, setRunning] = useState(false), [runLog, setRunLog] = useState<string[]>([]);
   const suggestedRoute = okRoutes.find((x) => learned.some((l) => l.location.toLowerCase() === x.name.toLowerCase()))?.name ?? "";
   const autoFind = async () => {
     const rt = okRoutes.find((x) => x.name === (route || suggestedRoute)); if (!rt) return;
@@ -105,14 +105,15 @@ export default function Review({ dict, study, setStudy, r, setR, rules, learn, l
     const x = e[f.variable]; if (!x || !["POPULATED", "NOT_DOCUMENTED"].includes(x.state)) return [];
     const c = validateValue(f, x.value); return c.ok ? [[f.variable, { type: f.type, value: c.value }]] : [];
   })));
-  const copy = async (t: string, what: string) => { await navigator.clipboard.writeText(t); setCopied(what); log(what === "fill" ? "Fill data copied" : "Report copied"); setTimeout(() => setCopied(""), 2000); };
+  const copy = async (t: string, what: string) => { try { await navigator.clipboard.writeText(t); setCopied(what); log(what === "fill" ? "Fill data copied" : "Report copied"); setTimeout(() => setCopied(""), 2000); } catch { setCopied("Copy blocked: select the text in the box and press Cmd+C."); setTimeout(() => setCopied(""), 4000); } };
 
   return (<>
     <div className="row" style={{ justifyContent: "space-between" }}>
       <h1 style={{ margin: 0 }}>Review: {r.id}</h1>
       <div className="row" style={{ margin: 0 }}>
         <label className="muted small">Study rules <input type="file" accept=".json" onChange={async (ev) => {
-          const f = ev.target.files?.[0]; if (f) try { setStudy(JSON.parse(await f.text())); } catch { alert("Not valid study JSON"); } }} /></label>
+          const f = ev.target.files?.[0]; if (f) try { setStudy(JSON.parse(await f.text())); setRuleErr(""); } catch { setRuleErr("That file is not valid study-rules JSON."); } }} /></label>
+        {ruleErr && <span className="err small">{ruleErr}</span>}
         <select value={form} onChange={(ev) => setForm(ev.target.value)}>{dict.forms.map((f) => <option key={f}>{f}</option>)}</select>
       </div>
     </div>
@@ -173,11 +174,13 @@ export default function Review({ dict, study, setStudy, r, setR, rules, learn, l
 function FieldRow({ f, x, on, pick, upd, study, hits }: { f: RedcapField; x: Entry; on: boolean; pick: () => void; upd: (p: Partial<Entry>) => void; study: Study; hits: number }) {
   const chk = x.value ? validateValue(f, x.value) : null;
   const strat = study.fields.find((s) => s.variable === f.variable);
+  const [note, setNote] = useState("");
   const setState = (s: FieldState) => {
+    setNote("");
     if (s === "NOT_DOCUMENTED") {
-      if (!strat) return alert("Study rules have no absence rule for this field. Use NOT FOUND.");
+      if (!strat) return setNote("Study rules have no absence rule for this field. Use NOT FOUND.");
       const r = resolveAbsence(strat, x.searched.split(",").map((t) => t.trim()).filter(Boolean));
-      if (r.state !== "NOT_DOCUMENTED") return alert(r.reason);
+      if (r.state !== "NOT_DOCUMENTED") return setNote(r.reason ?? "This field cannot be marked Not Documented yet.");
       return upd({ state: "NOT_DOCUMENTED", value: r.value ?? "" });
     }
     upd({ state: s, ...(s === "NOT_FOUND" ? { value: "" } : {}) });
@@ -197,6 +200,7 @@ function FieldRow({ f, x, on, pick, upd, study, hits }: { f: RedcapField; x: Ent
       <input placeholder="source time" value={x.time} onChange={(ev) => upd({ time: ev.target.value })} />
       <input placeholder="locations searched, comma sep" value={x.searched} onChange={(ev) => upd({ searched: ev.target.value })} />
     </div>
+    {note && <div className="warn small">{note}</div>}
     <input className="wide" placeholder="evidence excerpt" value={x.excerpt} onChange={(ev) => upd({ excerpt: ev.target.value })} />
     {chk && !chk.ok && <div className="err small">{chk.error}</div>}
     {chk?.ok && chk.value !== x.value && <div className="muted small">Will enter as: {chk.value}</div>}

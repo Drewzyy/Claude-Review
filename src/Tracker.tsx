@@ -1,4 +1,5 @@
 import { useState, ReactNode } from "react";
+import { ConfirmButton } from "./ui";
 import { saveTextFile } from "./core/files";
 import { PHASES, STATUS, STEPS, Tracker, Project, Task, Parsed, newProject, parseUpdate, applyUpdate, importInto, daysBetween, ymd, uid } from "./core/tracker";
 
@@ -99,7 +100,7 @@ function ProjectView({ p, t, setT, back, studies, hooks }: { p: Project; t: Trac
     {hooks.extra?.(p)}
     <div className="card"><h3>History</h3>{p.log.map((l, i) => <div key={i} className="small tlog"><span className="muted">{new Date(l.t).toLocaleString()}</span> {l.text}{l.applied.length > 0 && <div className="muted">{l.applied.join("; ")}</div>}</div>)}
       {!p.log.length && <div className="muted small">No updates yet.</div>}</div>
-    <button className="danger" onClick={() => { if (confirm(`Delete ${p.name}?`)) { setT((x) => ({ projects: x.projects.filter((y) => y.id !== p.id), tasks: x.tasks.filter((k) => k.projectId !== p.id) })); back(); } }}>Delete project</button>
+    <ConfirmButton className="danger" armedLabel={`Delete ${p.name}? Click to confirm`} onConfirm={() => { setT((x) => ({ projects: x.projects.filter((y) => y.id !== p.id), tasks: x.tasks.filter((k) => k.projectId !== p.id) })); back(); }}>Delete project</ConfirmButton>
   </>;
 }
 

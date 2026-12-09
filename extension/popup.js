@@ -41,12 +41,13 @@ $("auto").onclick = async () => {
     const r = await CPBridge.getPlan();
     if (r.ok && r.data && r.data.plan) plan = null; // content script fetches the live plan itself
     else { plan = await clipboardPlan(); via = "clipboard"; if (!plan) return show("bad", r.ok ? "ChartPilot has no plan ready, and the clipboard has no fill data." : "ChartPilot is not reachable and the clipboard has no fill data."); }
-    await chrome.storage.session.set({ ["ap_" + t.id]: { on: true, plan } });
     await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["fill.js", "autopilot.js"] });
     const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: (p) => globalThis.CPAutopilot.start({ plan: p }), args: [plan] });
+    if (result && result.ok) await chrome.storage.session.set({ ["ap_" + t.id]: { on: true, plan } });
+    else await chrome.storage.session.remove("ap_" + t.id);
     if (result && result.ok) show("ok", `Autopilot started from ${via} plan. Watch the page; move the mouse or press a key to take over.`);
     else show("bad", result && result.reason === "not-redcap" ? "This does not look like a REDCap data entry form." : "No plan available.");
-  } catch (e) { show("bad", e.message); }
+  } catch (e) { try { await chrome.storage.session.remove("ap_" + (await tab()).id); } catch {} show("bad", e.message); }
 };
 
 $("send").onclick = async () => {

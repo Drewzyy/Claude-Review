@@ -1,4 +1,4 @@
-// Discord webhook notifications. PRIVACY: messages carry only project name/short ID, stage, status changes, counts and due dates.
+// Discord webhook notifications. PRIVACY: project name/short ID, stage, status changes, collaborator names (who to email) and due dates only. Never patient data, email text or notes.
 import { PHASES, daysBetween, type Project, type Tracker } from "./tracker";
 import { httpFetch, type FetchLike } from "./net";
 

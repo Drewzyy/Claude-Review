@@ -55,7 +55,7 @@ describe("import", () => {
   it("cards win over seed, seed fills notes/role", () => {
     const [a, b] = parseTrackerHtml(html);
     expect(a).toMatchObject({ name: "Synthetic Alpha", irb: "Approved", phase: 3, role: "Lead", notes: "seed note", leadCenter: "Center One" });
-    expect(b).toMatchObject({ name: "Synthetic Beta", shortId: "", pi: "" });
+    expect(b).toMatchObject({ name: "Synthetic Beta" }); expect(b.shortId).toBeFalsy(); expect(b.pi).toBeFalsy(); // empty fields are omitted so merges never clobber
   });
   it("json backup array + dedupe on reimport", () => {
     const json = JSON.stringify([{ name: "Synthetic Gamma", shortId: "STUDY9", irb: "Approved", phase: 4 }]);
@@ -65,4 +65,23 @@ describe("import", () => {
     expect(r2.added).toBe(0); expect(r2.merged).toBe(1); expect(r2.tracker.projects.length).toBe(1);
   });
   it("html import", () => { expect(importInto(emptyTracker(), "t.html", html).added).toBe(2); });
+  it("plain text that opens with [ or { does not throw", () => {
+    expect(() => importInto(emptyTracker(), "note.txt", "[draft] remember to email the PI")).not.toThrow();
+  });
+});
+
+describe("parse regressions", () => {
+  it("dedupes repeated tasks and waiting-on at end of sentence", () => {
+    const r = parseUpdate("Waiting on Jones. Still waiting on Jones to reply.", base(), today);
+    const waits = r.tasks.filter((x) => x.kind === "waiting" && x.who === "Jones");
+    expect(waits.length).toBe(1);
+  });
+  it("email task does not fire on the word send alone", () => {
+    const r = parseUpdate("We will send the cohort to the registry.", base(), today);
+    expect(r.tasks.some((x) => x.kind === "email")).toBe(false);
+  });
+  it("parseDue needs a cue for bare numeric dates", () => {
+    expect(parseDue("1/10", today)).toBeFalsy();
+    expect(parseDue("by 1/10", today)).toBe("2027-01-10");
+  });
 });

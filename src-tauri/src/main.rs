@@ -19,8 +19,13 @@ fn ocr_bin() -> Result<PathBuf, String> {
 /// The screenshot is deleted immediately after reading. Returns OCR lines, or "UNCHANGED".
 #[tauri::command]
 async fn capture_text(mode: String, only_if_changed: bool) -> Result<String, String> {
-    let tmp = std::env::temp_dir().join(format!("cp-{}-{}.png", std::process::id(), mode));
-    let _ = std::fs::remove_file(&tmp);
+    if mode != "region" && mode != "screen" { return Err("invalid capture mode".into()); }
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let tmp = std::env::temp_dir().join(format!("cp-{}-{}-{}.png", std::process::id(), mode, SEQ.fetch_add(1, Ordering::SeqCst)));
+    // Deletes the screenshot on every exit path (including early returns and errors).
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup { fn drop(&mut self) { let _ = std::fs::remove_file(&self.0); } }
+    let _cleanup = Cleanup(tmp.clone());
     let mut c = Command::new("/usr/sbin/screencapture");
     c.arg("-x");
     if mode == "region" { c.arg("-i"); } else { c.arg("-m"); }
@@ -32,12 +37,10 @@ async fn capture_text(mode: String, only_if_changed: bool) -> Result<String, Str
     bytes.hash(&mut h);
     let hv = h.finish();
     if only_if_changed && LAST_HASH.swap(hv, Ordering::SeqCst) == hv {
-        let _ = std::fs::remove_file(&tmp);
         return Ok("UNCHANGED".into());
     }
     LAST_HASH.store(hv, Ordering::SeqCst);
     let out = Command::new(ocr_bin()?).arg(&tmp).output();
-    let _ = std::fs::remove_file(&tmp);
     let out = out.map_err(|e| format!("text reader failed: {e}"))?;
     if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).into()); }
     Ok(String::from_utf8_lossy(&out.stdout).into())
@@ -61,7 +64,10 @@ fn write_text(path: String, content: String, backup: bool) -> Result<String, Str
     }
     let tmp = format!("{path}.cp-tmp");
     std::fs::write(&tmp, content).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &p).map_err(|e| format!("save failed (file open in Excel?): {e}"))?;
+    if let Err(e) = std::fs::rename(&tmp, &p) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("save failed (file open in Excel?): {e}"));
+    }
     Ok(bak)
 }
 

@@ -7,7 +7,8 @@ import Connections, { ConnSettings } from "./Connections";
 import { sendDiscord, projectUpdatedMessage, urgencyDigest, shouldSendDigest } from "./core/discord";
 import { matchMailToProjects } from "./core/outlook";
 import { useBridgeInbox, Pairing, AutopilotPanel, InboxMsg, FillReport } from "./Autopilot";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ConfirmButton } from "./ui";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseDictionary, Dictionary, RedcapField } from "./core/redcap";
 import { visibility } from "./core/branching";
 import Review, { ReviewState, newReview, exampleStudy } from "./Review";
@@ -50,6 +51,7 @@ export default function App() {
       setKey(k);
     } catch (e) { setLoadErr(`Secure storage unavailable: ${(e as Error).message}. Nothing will be saved.`); }
   })(); }, []);
+  const vRef = useRef(v); vRef.current = v; // always-fresh vault for stable callbacks/intervals
   useEffect(() => {
     if (!key) return;
     const t = setTimeout(async () => { try { await saveSealed(await seal(key, new Uint8Array(0), v)); setSaveErr(""); } catch (e) { setSaveErr(`Not saved: ${(e as Error).message}. Your last changes are only in memory.`); } }, 400);
@@ -57,35 +59,48 @@ export default function App() {
   }, [v, key]);
   // Urgency digest to Discord while the app is open
   useEffect(() => {
+    if (!key) return;
     const tick = async () => {
-      const c = v.conn; if (!c?.notifyDigest || !c.discordUrl || !shouldSendDigest(c.lastDigest, new Date(), c.digestHours ?? 24)) return;
-      const msg = urgencyDigest(v.tracker ?? emptyTracker(), ymd(new Date()));
-      if (msg) await sendDiscord(c.discordUrl, msg);
-      setV((x) => ({ ...x, conn: { ...x.conn, lastDigest: new Date().toISOString() } }));
+      const cur = vRef.current, c = cur.conn;
+      if (!c?.notifyDigest || !c.discordUrl || !shouldSendDigest(c.lastDigest, new Date(), c.digestHours ?? 24)) return;
+      const msg = urgencyDigest(cur.tracker ?? emptyTracker(), ymd(new Date()));
+      if (!msg) return;
+      const res = await sendDiscord(c.discordUrl, msg);
+      if (res.ok) setV((x) => ({ ...x, conn: { ...x.conn, lastDigest: new Date().toISOString() } })); // only suppress for the interval if it actually sent
+      else setToast(`Discord digest failed: ${res.error}`);
     };
-    if (!key) return; tick(); const id = setInterval(tick, 10 * 60 * 1000); return () => clearInterval(id);
-  }, [key, v.conn?.notifyDigest, v.conn?.discordUrl, v.conn?.digestHours, v.conn?.lastDigest]);
+    const id = setInterval(tick, 10 * 60 * 1000); return () => clearInterval(id);
+  }, [key]);
   const addDocs = useCallback((projectId: string, docs: ProjectDoc[]) => setV((x) => {
     const t = x.tracker ?? emptyTracker();
-    return { ...x, tracker: { ...t, projects: t.projects.map((p) => p.id === projectId ? { ...p, docs: [...(p.docs ?? []), ...docs], updated: new Date().toISOString() } : p) } };
+    return { ...x, tracker: { ...t, projects: t.projects.map((p) => {
+      if (p.id !== projectId) return p;
+      // Skip docs whose name+kind+text already exist, so re-dropping the same file or re-sending the same email doesn't duplicate.
+      const seen = new Set((p.docs ?? []).map((d) => `${d.kind}\n${d.name}\n${d.text}`));
+      const fresh = docs.filter((d) => { const k = `${d.kind}\n${d.name}\n${d.text}`; if (seen.has(k)) return false; seen.add(k); return true; });
+      if (!fresh.length) return p;
+      return { ...p, docs: [...(p.docs ?? []), ...fresh], updated: new Date().toISOString() };
+    }) } };
   }), []);
   // What the Chrome extension sends
   const onInbox = useCallback((m: InboxMsg) => {
     if (m.kind === "result") { setReport(m as FillReport); return; }
+    const cur = vRef.current;
     if (m.kind === "redcap_form" && typeof m.html === "string") {
-      setV((x) => { if (!x.active) return x; const c = x.studies[x.active];
-        try { const add = parsePasted(m.html, "", typeof m.form === "string" && m.form ? m.form : "form"); return { ...x, studies: { ...x.studies, [x.active]: { ...c, dict: mergeForm(c.dict, add) } } }; } catch { return x; } });
-      setToast(v.active ? `Added a REDCap form to ${v.active}.` : "Pick a study under Chart Review first, then send the form again."); return;
+      if (!cur.active) { setToast("Pick a study under Chart Review first, then send the form again."); return; }
+      let add; try { add = parsePasted(m.html, "", typeof m.form === "string" && m.form ? m.form : "form"); } catch (e) { setToast(`That REDCap page could not be read: ${(e as Error).message}`); return; }
+      setV((x) => { const c = x.studies[x.active]; return c ? { ...x, studies: { ...x.studies, [x.active]: { ...c, dict: mergeForm(c.dict, add) } } } : x; });
+      setToast(`Added ${add.fields.length} field(s) to ${cur.active}.`); return;
     }
     if (m.kind === "email" || m.kind === "page") {
-      const projects = (v.tracker ?? emptyTracker()).projects;
+      const projects = (cur.tracker ?? emptyTracker()).projects;
       const mail = { id: uid(), subject: String(m.subject ?? m.title ?? ""), from: String(m.from ?? ""), received: String(m.date ?? ""), bodyPreview: "", text: String(m.text ?? "") };
-      const hit = matchMailToProjects([mail], projects)[0]?.projectId ?? projects.find((p) => p.chartpilotStudy && p.chartpilotStudy === v.active)?.id;
-      if (!hit) { setToast("Got it, but could not tell which project it belongs to. Put the project name or study number in it, or drop it into the project."); return; }
+      const hit = matchMailToProjects([mail], projects)[0]?.projectId; // only attach when it actually matches a project; never guess
+      if (!hit) { setToast("Got this from Chrome, but could not tell which project it belongs to. Put the project name or study number in the subject, or drop the file into the project yourself."); return; }
       addDocs(hit, [{ id: uid(), name: mail.subject || (m.kind === "email" ? "Email" : "Web page"), kind: m.kind, text: `${mail.subject}\n${mail.text}`.slice(0, 200000), added: new Date().toISOString(), source: m.kind === "email" ? `Outlook: ${mail.from}` : "Chrome page" }]);
       setToast(`Added to ${projects.find((p) => p.id === hit)?.name}. Open the project and click Read them.`);
     }
-  }, [v.active, v.tracker, addDocs]);
+  }, [addDocs]);
   useBridgeInbox(onInbox);
   if (!key && !loadErr) return <div className="lock muted">Loading</div>;
   const cfg = v.studies[v.active], dict = cfg?.dict ?? null;
@@ -103,7 +118,7 @@ export default function App() {
   const newStudy = () => { setAddingStudy(true); };
   const saveStudy = () => { const n = studyName.trim(); if (n) ensureStudy(n); setStudyName(""); setAddingStudy(false); };
   const setT = (f: (t: Tracker) => Tracker) => setV((x) => ({ ...x, tracker: f(x.tracker ?? emptyTracker()) }));
-  const setConn = (c: ConnSettings) => setV((x) => ({ ...x, conn: c }));
+  const setConn = (c: ConnSettings) => setV((x) => ({ ...x, conn: { ...x.conn, ...c } }));
   const r = v.reviews[v.current];
   const setR = (f: (r: ReviewState) => ReviewState) => setV((x) => ({ ...x, reviews: { ...x.reviews, [x.current]: { ...f(x.reviews[x.current]), updated: new Date().toISOString() } } }));
   const studyFor = (p: Project) => p.chartpilotStudy || p.shortId || p.name;
@@ -171,7 +186,7 @@ export default function App() {
               <Review dict={dict} study={cfg?.rules ?? exampleStudy} setStudy={(rules) => setCfg((c) => ({ ...c, rules }))} r={r} setR={setR} rules={rules} learn={learn} log={log} routes={cfg?.routes ?? []} /></>
               : <Reviews v={v} setV={setV} dict={dict} />)}
             {tab === "REDCap form" && <RedcapConfig dict={dict} setDict={(d) => setCfg((c) => ({ ...c, dict: d }))} />}
-            {tab === "Registry" && <RegistryPage dict={dict} reviews={studyReviews} cfg={cfg?.registry ?? { path: "", idCol: "", map: {} }} setCfg={(registry) => setCfg((c) => ({ ...c, registry }))} log={log} />}
+            {tab === "Registry" && <RegistryPage key={v.active} dict={dict} reviews={studyReviews} cfg={cfg?.registry ?? { path: "", idCol: "", map: {} }} setCfg={(registry) => setCfg((c) => ({ ...c, registry }))} log={log} />}
             {tab === "Autopilot" && <><Pairing /><AutopilotPanel study={v.active} r={r ?? null} report={report} /></>}
           </>}
         </>}
@@ -232,9 +247,9 @@ function RedcapConfig({ dict, setDict }: { dict: Dictionary | null; setDict: (d:
   const take = (html: string, text: string) => {
     try {
       const name = (dict?.forms.length ?? 0) ? `form_${(dict?.forms.length ?? 0) + 1}` : "form_1";
-      const fromExt = text.trim().startsWith('{"chartpilot"'), isDict = /^\uFEFF?"?Variable \/ Field Name/i.test(text.trim());
-      const add = parsePasted(html, text, fromExt || isDict ? name : (name));
-      const d = isDict ? add : mergeForm(dict, add);
+      const isDict = /^\uFEFF?"?Variable \/ Field Name/i.test(text.trim());
+      const add = parsePasted(html, text, name);
+      const d = isDict ? add : mergeForm(dict, add); // a full data dictionary replaces; a single form merges in
       setDict(d); setForm(add.forms[0]); setErr(""); setVals({});
       setMsg(`Saved ${add.fields.length} variables from ${add.forms.join(", ")}.`);
     } catch (e) { setErr((e as Error).message); setMsg(""); }
@@ -314,7 +329,7 @@ function Reviews({ v, setV, dict }: { v: Vault; setV: (f: (v: Vault) => Vault) =
       {list.map((r) => <tr key={r.id}>
         <td className="mono"><button className="pill" onClick={() => setV((x) => ({ ...x, current: r.key }))}>{r.id}</button></td>
         <td>{r.form}</td><td>{Object.values(r.entries).filter((e) => e.state).length}</td><td className="muted small">{new Date(r.updated).toLocaleString()}</td>
-        <td><button className="pill" onClick={() => confirm(`Delete review ${r.id}?`) && setV((x) => { const { [r.key]: _, ...rest } = x.reviews; return { ...x, reviews: rest }; })}>delete</button></td>
+        <td><ConfirmButton onConfirm={() => setV((x) => { const { [r.key]: _, ...rest } = x.reviews; return { ...x, reviews: rest }; })}>delete</ConfirmButton></td>
       </tr>)}
     </tbody></table></>;
 }

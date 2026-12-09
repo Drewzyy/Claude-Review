@@ -48,19 +48,30 @@ mod mac {
         Ok(())
     }
     /// Type unicode text into the focused field (Epic search box, etc). Presses Return at the end if `enter`.
-    pub fn post_type(text: &str, enter: bool) -> Result<(), String> {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" { fn CGEventSetFlags(event: *mut c_void, flags: u64); }
+    /// Type unicode text into the focused field (Epic search box, etc). Presses Return at the end if `enter`.
+    /// Checks STOP (and the takeover guard) before every character, with a short delay so STOP can interrupt.
+    pub fn post_type(app: &super::AppHandle, text: &str, enter: bool) -> Result<(), String> {
         unsafe {
             for ch in text.chars() {
+                super::guard(app)?;
                 let u: Vec<u16> = ch.to_string().encode_utf16().collect();
                 for down in [true, false] {
                     let e = CGEventCreateKeyboardEvent(std::ptr::null(), 0, down);
                     if e.is_null() { return Err("keyboard event failed".into()); }
+                    CGEventSetFlags(e, 0); // a held Cmd/Shift (e.g. from the stop hotkey) must not modify typed characters
                     CGEventKeyboardSetUnicodeString(e, u.len() as u64, u.as_ptr());
                     CGEventPost(0, e); CFRelease(e);
                 }
+                std::thread::sleep(std::time::Duration::from_millis(8));
             }
             if enter {
-                for down in [true, false] { let e = CGEventCreateKeyboardEvent(std::ptr::null(), 36 /* Return */, down); if !e.is_null() { CGEventPost(0, e); CFRelease(e); } }
+                super::guard(app)?;
+                for down in [true, false] {
+                    let e = CGEventCreateKeyboardEvent(std::ptr::null(), 36 /* Return */, down);
+                    if !e.is_null() { CGEventSetFlags(e, 0); CGEventPost(0, e); CFRelease(e); }
+                }
             }
         }
         Ok(())
@@ -97,13 +108,18 @@ pub async fn auto_click(app: AppHandle, x: f64, y: f64) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         let p = mac::point(x, y);
-        for k in [mac::T::MouseMoved, mac::T::LeftMouseDown, mac::T::LeftMouseUp] {
+        let nap = || std::thread::sleep(std::time::Duration::from_millis(70));
+        for k in [mac::T::MouseMoved, mac::T::LeftMouseDown] {
             guard(&app)?;
             mac::post_mouse(k, p)?;
             *LAST.lock().unwrap() = Some((p.x, p.y));
-            std::thread::sleep(std::time::Duration::from_millis(70));
+            nap();
         }
-        return Ok(());
+        // Once the button is down, ALWAYS release it (no guard between down and up).
+        let up = mac::post_mouse(mac::T::LeftMouseUp, p);
+        *LAST.lock().unwrap() = Some((p.x, p.y));
+        nap();
+        return up;
     }
     #[allow(unreachable_code)]
     { let _ = &app; Err("Automation is only available on macOS".into()) }
@@ -121,8 +137,9 @@ pub async fn auto_scroll(app: AppHandle, lines: i32) -> Result<(), String> {
 #[tauri::command]
 pub async fn auto_type(app: AppHandle, text: String, enter: bool) -> Result<(), String> {
     if text.chars().count() > 200 { return Err("text too long".into()); }
+    if text.chars().any(|c| c.is_control()) { return Err("text has line breaks or control characters".into()); }
     #[cfg(target_os = "macos")]
-    { guard(&app)?; return mac::post_type(&text, enter); }
+    { guard(&app)?; return mac::post_type(&app, &text, enter); }
     #[allow(unreachable_code)]
     { let _ = (&app, text, enter); Err("Automation is only available on macOS".into()) }
 }

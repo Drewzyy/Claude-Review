@@ -66,15 +66,19 @@ export async function refresh(cfg: OutlookCfg, refresh_token: string, f: FetchLi
   return toTokens(j, refresh_token);
 }
 
-export async function fetchRecentMail(token: string, sinceISO: string, top = 50, f: FetchLike = httpFetch): Promise<Mail[]> {
+export async function fetchRecentMail(token: string, sinceISO: string, top = 50, f: FetchLike = httpFetch, maxPages = 6): Promise<Mail[]> {
+  // Follow @odata.nextLink so a window with more than `top` messages is not silently truncated (the caller advances lastSync).
   const q = `$filter=${encodeURIComponent(`receivedDateTime ge ${sinceISO}`)}&$top=${top}&$select=subject,from,receivedDateTime,bodyPreview,body&$orderby=${encodeURIComponent("receivedDateTime desc")}`;
-  const r = await f(`https://graph.microsoft.com/v1.0/me/messages?${q}`, { headers: { Authorization: `Bearer ${token}`, Prefer: 'outlook.body-content-type="text"' } });
-  const j = await readJson(r);
-  if (!r.ok) throw new Error(r.status === 401 ? "Outlook session expired. Sign in again." : j?.error?.message || `Microsoft Graph error (HTTP ${r.status})`);
-  return (j.value ?? []).map((m: any): Mail => ({
-    id: m.id, subject: m.subject ?? "", from: m.from?.emailAddress?.name || m.from?.emailAddress?.address || "",
-    received: m.receivedDateTime ?? "", bodyPreview: m.bodyPreview ?? "", text: m.body?.content ?? m.bodyPreview ?? "",
-  }));
+  let url: string | null = `https://graph.microsoft.com/v1.0/me/messages?${q}`;
+  const out: Mail[] = [];
+  for (let page = 0; url && page < maxPages; page++) {
+    const r = await f(url, { headers: { Authorization: `Bearer ${token}`, Prefer: 'outlook.body-content-type="text"' } });
+    const j = await readJson(r);
+    if (!r.ok) throw new Error(r.status === 401 ? "Outlook session expired. Sign in again." : j?.error?.message || `Microsoft Graph error (HTTP ${r.status})`);
+    for (const m of (j.value ?? [])) out.push({ id: m.id, subject: m.subject ?? "", from: m.from?.emailAddress?.name || m.from?.emailAddress?.address || "", received: m.receivedDateTime ?? "", bodyPreview: m.bodyPreview ?? "", text: m.body?.content ?? m.bodyPreview ?? "" });
+    url = j["@odata.nextLink"] ?? null;
+  }
+  return out;
 }
 
 // ---------- matching ----------

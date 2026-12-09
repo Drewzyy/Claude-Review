@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bridgeInfo, bridgeTake, bridgeSetPlan, bridgeClearPlan } from "./core/bridge";
 import type { ReviewState } from "./Review";
 
@@ -7,12 +7,16 @@ export interface FillReport { filled?: string[]; mismatched?: string[]; missing?
 
 /** Polls the local bridge and routes what the Chrome extension sends. Mounted once in App so messages are never lost. */
 export function useBridgeInbox(handle: (m: InboxMsg) => void) {
+  const ref = useRef(handle); ref.current = handle; // keep latest handler without resubscribing the interval
   useEffect(() => {
     let on = true;
-    const tick = async () => { try { for (const m of await bridgeTake()) if (m && typeof m === "object") handle(m.kind === "result" ? { ...(m.data ?? {}), kind: "result" } : m); } catch { /* bridge not running */ } };
+    const tick = async () => {
+      let msgs: any[] = []; try { msgs = await bridgeTake(); } catch { return; } // bridge not running
+      for (const m of msgs) { if (!m || typeof m !== "object") continue; try { ref.current(m.kind === "result" ? { ...(m.data ?? {}), kind: "result" } : m); } catch { /* one bad message must not drop the rest */ } }
+    };
     const id = setInterval(() => on && tick(), 1500);
     return () => { on = false; clearInterval(id); };
-  }, [handle]);
+  }, []);
 }
 
 export function Pairing() {

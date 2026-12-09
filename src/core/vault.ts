@@ -24,15 +24,24 @@ export async function open<T>(key: CryptoKey, s: Sealed): Promise<T> {
 }
 export const saltOf = (s: Sealed) => unb64(s.salt);
 
-/** Device key: random AES key created once, stored non-extractable in IndexedDB. No passphrase. */
-export async function deviceKey(): Promise<CryptoKey> {
+/** Device key: random AES key created once, stored non-extractable in IndexedDB. No passphrase.
+ * The in-flight promise is memoized so two concurrent callers (React StrictMode double-effect) cannot
+ * each generate a different key and leave the vault sealed under a key that gets overwritten. */
+let keyPromise: Promise<CryptoKey> | null = null;
+export function deviceKey(): Promise<CryptoKey> { return (keyPromise ??= makeDeviceKey()); }
+async function makeDeviceKey(): Promise<CryptoKey> {
   const db = await openDb();
-  const get = (): Promise<CryptoKey | undefined> => new Promise((res, rej) => {
-    const q = db.transaction("keys").objectStore("keys").get("main"); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
-  });
-  const found = await get();
-  if (found) return found;
-  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-  await new Promise<void>((res, rej) => { const t = db.transaction("keys", "readwrite"); t.objectStore("keys").put(key, "main"); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
-  return key;
+  const get = () => new Promise<CryptoKey | undefined>((res, rej) => { const q = db.transaction("keys").objectStore("keys").get("main"); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  try {
+    const found = await get();
+    if (found) return found;
+    // Generate outside any transaction (await would auto-close it), then put-if-absent and re-read the winner.
+    const fresh = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    await new Promise<void>((res, rej) => {
+      const t = db.transaction("keys", "readwrite"), store = t.objectStore("keys");
+      const q = store.get("main"); q.onsuccess = () => { if (!q.result) store.put(fresh, "main"); };
+      t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+    });
+    return (await get()) ?? fresh;
+  } catch (e) { keyPromise = null; throw e; }
 }

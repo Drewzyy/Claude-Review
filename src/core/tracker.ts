@@ -47,10 +47,10 @@ export function parseDue(text: string, today: Date): string | null {
   const dn = DAYS.findIndex((d) => new RegExp(`\\b${d}\\b`).test(t));
   if (dn >= 0) return add(((dn - today.getDay() + 7) % 7) || 7);
   let m = t.match(/\b(\d{4})-(\d{2})-(\d{2})\b/); if (m) return `${m[1]}-${m[2]}-${m[3]}`;
-  m = t.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+  m = t.match(/\b(?:by|before|on|due|deadline:?|submit by)\s+(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/) ?? t.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/);
   const mk = (mo: number, d: number, y?: number) => { let yr = y ?? today.getFullYear(); if (y == null && new Date(yr, mo - 1, d) < new Date(today.getFullYear(), today.getMonth(), today.getDate())) yr++; return `${yr}-${p2(mo)}-${p2(d)}`; };
   if (m) { const y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : undefined; if (+m[1] >= 1 && +m[1] <= 12 && +m[2] >= 1 && +m[2] <= 31) return mk(+m[1], +m[2], y); }
-  m = t.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/);
+  m = t.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:uary|ruary|ch|il|e|y|ust|tember|ober|ember)?\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/);
   if (m) return mk(MONTHS.indexOf(m[1]) + 1, +m[2]);
   return null;
 }
@@ -76,10 +76,10 @@ export function parseUpdate(text: string, p: Project, today = new Date()): Parse
   for (const s of sentences(text)) {
     const l = s.toLowerCase(), neg = NEG.test(l);
     // tasks first: these sentences are about future actions
-    let m = s.match(/\b(?:need to|have to|must|should|gotta|remind me to|to-?do:?)\s+(?:e-?mail|message|reach out to|follow up with|contact|send)\s+(dr\.?\s+[a-z]+|[a-z]+(?:\s+[a-z]+)?)\s*(?:about|re:?|regarding|to|for|with)?\s*(.*)$/i);
+    let m = s.match(/\b(?:need to|have to|must|should|gotta|remind me to|to-?do:?)\s+(?:e-?mail|message|reach out to|follow up with|contact)\s+(dr\.?\s+[a-z]+|[a-z]+(?:\s+[a-z]+)?)\s*(?:about|re:?|regarding|to|for|with)?\s*(.*)$/i);
     if (m) { const due = parseDue(s, today) ?? ymd(today); tasks.push({ projectId: p.id, kind: "email", who: name(m[1]), what: (m[2] || s).replace(/\s*\b(by|before|on)\b.*$/i, "").trim() || s, date: due }); understood.push(`Reminder to email ${name(m[1])}`); continue; }
-    m = s.match(/\b(?:waiting|still waiting|awaiting)\s+(?:on|for)\s+(dr\.?\s+[a-z]+|[a-z]+(?:\s+[a-z]+)?)\s+(?:to\s+)?(?:send|return|sign|reply|respond|get back|for|on)?\s*(.*)$/i);
-    if (m && !/^(irb|dua|redcap|the|a|an)$/i.test(m[1].split(" ")[0])) { tasks.push({ projectId: p.id, kind: "waiting", who: name(m[1]), what: m[2].trim() || s, date: ymd(today) }); understood.push(`Waiting on ${name(m[1])}`); }
+    m = s.match(/\b(?:waiting|still waiting|awaiting)\s+(?:on|for)\s+(dr\.?\s+[a-z]+|[a-z]+(?:\s+[a-z]+)??)(?:\s+(?:to\s+)?(?:send|return|sign|reply|respond|get back|for|on)\s*(.*))?[.!?]?\s*$/i);
+    if (m && !/^(irb|dua|redcap|the|a|an)$/i.test(m[1].split(" ")[0])) { const who = name(m[1]); if (!tasks.some((k) => k.kind === "waiting" && k.who === who)) { tasks.push({ projectId: p.id, kind: "waiting", who, what: (m[2] ?? "").trim() || s, date: ymd(today) }); understood.push(`Waiting on ${who}`); } }
     m = s.match(/\b(?:e-?mailed|messaged|heard back from|got (?:a )?(?:reply|response) from|followed up with)\s+(dr\.?\s+[a-z]+|[a-z]+)/i);
     if (m && !/\b(not|haven'?t|didn'?t)\b/i.test(l)) { doneTasks.push(name(m[1]).toLowerCase()); understood.push(`Done with ${name(m[1])}`); }
     // statuses (blocked by negation / future tense)
@@ -110,12 +110,12 @@ export function parseUpdate(text: string, p: Project, today = new Date()): Parse
       else if (/chart review|data collection|collecting data|abstracting/.test(l)) bump(6, "Data collection stage");
     }
     // simple facts
-    m = s.match(/\bPI\s*(?:is|:|=|will be)\s*(dr\.?\s+[a-z]+(?:\s*\/\s*dr\.?\s+[a-z]+)?|[a-z]+\s+[a-z]+)/i);
-    if (m && name(m[1]) !== p.pi) { changes.push({ field: "pi", label: "PI", from: p.pi, to: name(m[1]), value: name(m[1]), backward: false }); understood.push("PI"); }
+    m = s.match(/\bPI\s*(?:is|:|=|will be)\s*(Dr\.?\s+[A-Z][a-z]+(?:\s*\/\s*Dr\.?\s+[A-Z][a-z]+)?|[A-Z][a-z]+\s+[A-Z][a-z]+)/);
+    if (m && name(m[1]) !== p.pi && !changes.some((c) => c.field === "pi")) { changes.push({ field: "pi", label: "PI", from: p.pi, to: name(m[1]), value: name(m[1]), backward: false }); understood.push("PI"); }
     m = s.match(/\blead (?:center|site)\s*(?:is|:|=|will be)\s*([^.,;]+)/i);
-    if (m && m[1].trim() !== p.leadCenter) { changes.push({ field: "leadCenter", label: "Lead center", from: p.leadCenter, to: m[1].trim(), value: m[1].trim(), backward: false }); understood.push("Lead center"); }
+    if (m && m[1].trim() !== p.leadCenter && !changes.some((c) => c.field === "leadCenter")) { changes.push({ field: "leadCenter", label: "Lead center", from: p.leadCenter, to: m[1].trim(), value: m[1].trim(), backward: false }); understood.push("Lead center"); }
     m = s.match(/\b(STUDY\d{5,}|IRB\s*#?\s*\d{3,})\b/i);
-    if (m && !p.shortId) { const v = m[1].replace(/\s*#\s*/, " ").toUpperCase().replace(/^IRB\s*/, "IRB "); changes.push({ field: "shortId", label: "Study number", from: "", to: v, value: v, backward: false }); understood.push("Study number"); }
+    if (m && !p.shortId && !changes.some((c) => c.field === "shortId")) { const v = m[1].replace(/\s*#\s*/, "").toUpperCase().replace(/^IRB/, "IRB "); changes.push({ field: "shortId", label: "Study number", from: "", to: v, value: v, backward: false }); understood.push("Study number"); }
   }
   // status implies phase (forward only)
   const fin = (f: "irb" | "dua" | "redcap") => changes.find((c) => c.field === f)?.to ?? p[f];
@@ -138,18 +138,28 @@ export function applyUpdate(t: Tracker, projectId: string, text: string, parsed:
     const note = text.trim() ? `${ymd(new Date())}: ${text.trim()}` : "";
     return { ...np, notes: note ? (np.notes ? `${note}\n${np.notes}` : note) : np.notes, updated: now, log: [{ t: now, text, applied }, ...p.log].slice(0, 200) };
   });
-  let tasks = [...t.tasks, ...parsed.tasks.filter((_, i) => pick.tasks[i]).map((x) => ({ ...x, id: uid() }))];
-  if (pick.done) tasks = tasks.filter((k) => !(k.projectId === projectId && parsed.doneTasks.some((d) => k.who.toLowerCase().includes(d) || d.includes(k.who.toLowerCase()))));
+  const incoming = parsed.tasks.filter((_, i) => pick.tasks[i]).filter((x) => !t.tasks.some((k) => k.projectId === x.projectId && k.kind === x.kind && k.who.toLowerCase() === x.who.toLowerCase()));
+  let tasks = [...t.tasks, ...incoming.map((x) => ({ ...x, id: uid() }))];
+  if (pick.done) { const done = parsed.doneTasks.map((d) => d.toLowerCase().trim()); tasks = tasks.filter((k) => !(k.projectId === projectId && done.some((d) => k.who.toLowerCase() === d || k.who.toLowerCase().split(" ").includes(d) || d.split(" ").includes(k.who.toLowerCase())))); }
   return { projects, tasks };
 }
 
 // ---------- import ----------
-const dash = (s: unknown) => { const v = String(s ?? "").trim(); return v === "—" || v === "—" || v === "-" ? "" : v; };
+const dash = (s: unknown) => { const v = String(s ?? "").trim(); return v === "\u2014" || v === "\u2013" || v === "-" ? "" : v; };
 const key = (p: Partial<Project>) => (dash(p.shortId) ? "id:" + dash(p.shortId).toLowerCase() : "nm:" + (p.name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim());
-const fromRaw = (r: any): Partial<Project> => ({
-  name: dash(r.name), shortId: dash(r.shortId), leadCenter: dash(r.leadCenter), pi: dash(r.pi), role: dash(r.role) || "Contributing",
-  phase: Math.min(10, Math.max(1, +r.phase || 1)), irb: dash(r.irb) || "Not Started", dua: dash(r.dua) || "N/A", redcap: dash(r.redcap) || "N/A", notes: dash(r.notes),
-});
+// Only carry fields actually present in the source, so importing a sparse record never clobbers an existing project with defaults. newProject() fills defaults for brand-new projects.
+const fromRaw = (r: any): Partial<Project> => {
+  const o: Partial<Project> = {};
+  const str = (k: keyof Project, v: unknown) => { const d = dash(v); if (d) (o as any)[k] = d; };
+  str("name", r.name); str("shortId", r.shortId); str("leadCenter", r.leadCenter); str("pi", r.pi); str("role", r.role); str("notes", r.notes);
+  str("irb", r.irb); str("dua", r.dua); str("redcap", r.redcap); str("chartpilotStudy", r.chartpilotStudy);
+  if (r.phase != null && +r.phase) o.phase = Math.min(10, Math.max(1, +r.phase));
+  if (typeof r.id === "string" && r.id) o.id = r.id;
+  if (r.steps && typeof r.steps === "object" && Object.keys(r.steps).length) o.steps = r.steps;
+  if (Array.isArray(r.log) && r.log.length) o.log = r.log;
+  if (Array.isArray(r.docs) && r.docs.length) o.docs = r.docs;
+  return o;
+};
 
 /** Old tracker saved page: cards are what was on screen (current), seedData only fills notes/role. */
 export function parseTrackerHtml(html: string): Partial<Project>[] {
@@ -176,10 +186,12 @@ export function parseTrackerHtml(html: string): Partial<Project>[] {
 export function importInto(t: Tracker, fileName: string, content: string): { tracker: Tracker; added: number; merged: number; note: string } {
   let incoming: Partial<Project>[] = [], tasks: Task[] = [], note = "";
   const trimmed = content.trim();
-  if (/\.json$/i.test(fileName) || trimmed.startsWith("[") || trimmed.startsWith("{")) {
-    const j = JSON.parse(trimmed);
+  let asJson: any = undefined;
+  if (/\.json$/i.test(fileName) || trimmed.startsWith("[") || trimmed.startsWith("{")) { try { asJson = JSON.parse(trimmed); } catch { if (/\.json$/i.test(fileName)) throw new Error("That .json file is not valid JSON."); } }
+  if (asJson !== undefined) {
+    const j = asJson;
     if (Array.isArray(j)) incoming = j.map(fromRaw);
-    else if (Array.isArray(j.projects)) { incoming = j.projects.map((p: any) => ({ ...fromRaw(p), steps: p.steps ?? {}, log: p.log ?? [] })); tasks = j.tasks ?? []; }
+    else if (Array.isArray(j.projects)) { incoming = j.projects.map(fromRaw); tasks = Array.isArray(j.tasks) ? j.tasks : []; }
     else throw new Error("Not a research tracker backup");
     if (Array.isArray(j)) note = "Must Email and Waiting lists are not in this backup file, so add those again.";
   } else if (/<html|<!doctype/i.test(trimmed)) {
@@ -196,10 +208,15 @@ export function importInto(t: Tracker, fileName: string, content: string): { tra
   incoming = incoming.filter((p) => p.name);
   if (!incoming.length) throw new Error("No research projects found in that file");
   const projects = [...t.projects]; let added = 0, merged = 0;
+  const present = (v: unknown) => v != null && v !== "" && !(Array.isArray(v) && !v.length) && !(typeof v === "object" && !Array.isArray(v) && !Object.keys(v as object).length);
+  const idMap: Record<string, string> = {}; // source project id -> final project id, so imported tasks stay linked
   for (const inc of incoming) {
-    const i = projects.findIndex((p) => key(p) === key(inc) || (p.name && p.name.toLowerCase() === inc.name!.toLowerCase()));
-    if (i >= 0) { const keep = projects[i]; projects[i] = { ...keep, ...Object.fromEntries(Object.entries(inc).filter(([k, v]) => v !== "" && v != null && k !== "id")), notes: inc.notes && !keep.notes.includes(inc.notes) ? [keep.notes, inc.notes].filter(Boolean).join("\n") : keep.notes, updated: new Date().toISOString() } as Project; merged++; }
-    else { projects.push(newProject(inc)); added++; }
+    const i = projects.findIndex((p) => key(p) === key(inc) || (p.name && inc.name && p.name.toLowerCase() === inc.name.toLowerCase()));
+    if (i >= 0) { const keep = projects[i];
+      projects[i] = { ...keep, ...Object.fromEntries(Object.entries(inc).filter(([k, v]) => k !== "id" && present(v))), notes: inc.notes && !keep.notes.includes(inc.notes) ? [keep.notes, inc.notes].filter(Boolean).join("\n") : keep.notes, updated: new Date().toISOString() } as Project;
+      if (inc.id) idMap[inc.id] = keep.id; merged++; }
+    else { const np = newProject(inc); if (inc.id) idMap[inc.id] = np.id; projects.push(np); added++; }
   }
-  return { tracker: { projects, tasks: [...t.tasks, ...tasks.filter((k) => !t.tasks.some((x) => x.id === k.id))] }, added, merged, note };
+  const remapped = tasks.filter((k) => !t.tasks.some((x) => x.id === k.id)).map((k) => ({ ...k, id: uid(), projectId: k.projectId && idMap[k.projectId] ? idMap[k.projectId] : k.projectId }));
+  return { tracker: { projects, tasks: [...t.tasks, ...remapped] }, added, merged, note };
 }

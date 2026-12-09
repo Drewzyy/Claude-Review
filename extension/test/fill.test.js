@@ -107,4 +107,24 @@ describe("CPFill", () => {
     expect((await CPFill.run(plan({ visit_type: "1" }), { ...FAST, controller: ctl })).filled).toEqual(["visit_type"]);
     ctl.detach();
   });
+  it("does NOT fill when plan.record differs from the record on the page", async () => {
+    const res = await CPFill.run({ study: "demo", record: "2", values: { subj_note: "wrong patient" } }, FAST);
+    expect(res.recordMismatch).toEqual({ plan: "2", page: "1" });
+    expect(res.filled).toEqual([]);
+    expect(q('[name="subj_note"]').value).toBe("");
+  });
+  it("matches record case-insensitively and flags unconfirmed record", async () => {
+    q("#record").value = "AB-1";
+    expect((await CPFill.run({ record: "ab-1", values: { subj_note: "ok" } }, FAST)).filled).toEqual(["subj_note"]);
+    q("#record").remove();
+    const r = await CPFill.run({ record: "ab-1", values: { initials: "X" } }, FAST);
+    expect(r.recordUnconfirmed).toBe(true);
+    expect(r.filled).toEqual(["initials"]);
+  });
+  it("only fills inside a REDCap row and survives odd variable names", async () => {
+    document.body.insertAdjacentHTML("beforeend", '<input type="text" name="stray">');
+    const res = await CPFill.run(plan({ stray: "x", 'bad"]name': "y", subj_note: "a" }), FAST);
+    expect(q('[name="stray"]').value).toBe("");
+    expect(res.filled).toEqual(["subj_note"]);
+  });
 });

@@ -8,6 +8,11 @@
     const ports = cpPort ? [cpPort, ...PORTS.filter((p) => p !== cpPort)] : PORTS;
     for (const p of ports) {
       try {
+        // Confirm this is ChartPilot before sending the token or any body to it.
+        const pr = await fetch(`http://127.0.0.1:${p}/ping`, { signal: AbortSignal.timeout(1500) });
+        if (!pr.ok) continue;
+        let pj = null; try { pj = await pr.json(); } catch (_) {}
+        if (!pj || pj.app !== "ChartPilot") continue;
         const res = await fetch(`http://127.0.0.1:${p}${path}`, {
           method,
           headers: Object.assign({ "X-CP-Token": cpToken }, body !== undefined ? { "Content-Type": "application/json" } : {}),

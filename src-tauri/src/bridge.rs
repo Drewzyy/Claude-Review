@@ -131,6 +131,11 @@ pub fn respond(req: &Req, body: &str, token: &str) -> Vec<u8> {
         Err(()) => return build_response(403, r#"{"ok":false,"error":"bad origin"}"#, None, false),
     };
     if req.method == "OPTIONS" { return build_response(204, "", origin.as_deref(), true); }
+    // Unauthenticated identity probe so the extension can confirm this is ChartPilot BEFORE it sends the token.
+    if req.method == "GET" && req.path == "/ping" && !token_ok(req, token) {
+        let (c, out) = route("GET", "/ping", "");
+        return build_response(c, &out, origin.as_deref(), false);
+    }
     if !token_ok(req, token) { return build_response(401, r#"{"ok":false,"error":"bad token"}"#, origin.as_deref(), false); }
     if !size_ok(req.content_length) { return build_response(413, r#"{"ok":false,"error":"too large"}"#, origin.as_deref(), false); }
     let (code, out) = route(&req.method, &req.path, body);
@@ -251,7 +256,9 @@ mod tests {
         assert!(token_ok(&r, "good"));
         assert!(!token_ok(&r, "bad"));
         assert!(!token_ok(&req("GET /ping HTTP/1.1\nHost: a"), "good"));
-        assert!(text(respond(&req("GET /ping HTTP/1.1\nHost: a"), "", "good")).starts_with("HTTP/1.1 401"));
+        // /ping is an unauthenticated identity probe; everything else still needs the token.
+        assert!(text(respond(&req("GET /ping HTTP/1.1\nHost: a"), "", "good")).contains("ChartPilot"));
+        assert!(text(respond(&req("GET /plan HTTP/1.1\nHost: a"), "", "good")).starts_with("HTTP/1.1 401"));
         assert!(text(respond(&r, "", "good")).starts_with("HTTP/1.1 200"));
     }
 

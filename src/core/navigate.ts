@@ -24,11 +24,16 @@ export function findLabel(obs: Obs[], label: string, near?: { x: number; y: numb
 
 /** Text across the top strip of the screen, where Epic shows the patient banner. */
 export const banner = (obs: Obs[], top = 0.2) => norm(obs.filter((o) => 1 - o.y <= top).sort((a, b) => b.y - a.y || a.x - b.x).map((o) => o.text).join(" "));
+// Identity tokens: long digit runs (MRN/account), dates (DOB), ages. A different patient almost always differs here.
+const idTokens = (s: string) => (s.match(/\b\d{5,}\b|\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b|\b\d{1,3}\s?(?:yo|y\/o|years?)\b/gi) ?? []).map((x) => x.replace(/\s+/g, "")).sort();
 export function sameBanner(a: string, b: string): boolean {
   if (!a || !b) return false;
+  // Any identity token present in both strips must match exactly; a changed/added/removed MRN or DOB means a different patient.
+  const ia = idTokens(a), ib = idTokens(b);
+  if (ia.length || ib.length) { if (ia.length !== ib.length || ia.some((t, i) => t !== ib[i])) return false; }
   const A = new Set(a.split(" ")), B = new Set(b.split(" "));
   const inter = [...A].filter((t) => B.has(t)).length;
-  return (2 * inter) / (A.size + B.size) >= 0.8; // tolerate small OCR noise, not a different patient
+  return (2 * inter) / (A.size + B.size) >= 0.8; // then tolerate small OCR noise on the rest
 }
 
 export interface Deps { read(): Promise<Obs[]>; click(x: number, y: number): Promise<void>; scroll(lines: number): Promise<void>; type(text: string, enter: boolean): Promise<void>; sleep(ms: number): Promise<void>; stopped(): boolean; status(s: string): void }

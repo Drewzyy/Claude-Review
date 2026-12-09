@@ -35,13 +35,32 @@
     return true;
   }
 
+  // CSS.escape with a fallback for environments that lack it. Variable names are never trusted in selectors.
+  const esc = (s) => (g.CSS && g.CSS.escape ? g.CSS.escape(String(s)) : String(s).replace(/[^\w-]/g, (c) => "\\" + c));
+
+  // Only a real REDCap data-entry row counts. No whole-document fallback: generic names must never match unrelated inputs.
   function rowOf(name, doc) {
-    return doc.querySelector(`tr[sq_id="${name}"]`) || doc.getElementById(`${name}-tr`);
+    return doc.querySelector(`tr[sq_id="${esc(name)}"]`) || doc.getElementById(`${name}-tr`);
+  }
+
+  // Record id shown on the page: URL ?id=, else REDCap's record selector/field. Returns "" when it cannot be determined.
+  function pageRecord(doc) {
+    doc = doc || g.document;
+    try {
+      const u = new URL((doc.defaultView && doc.defaultView.location ? doc.defaultView : g).location.href).searchParams.get("id");
+      if (u && u.trim()) return u.trim();
+    } catch (_) {}
+    for (const sel of ["select#record", "input#record", "input[name=record_id]", "#record_id"]) {
+      const e = doc.querySelector(sel);
+      const v = e && (e.value || "").trim();
+      if (v) return v;
+    }
+    return "";
   }
 
   function labelOf(el) {
     const d = el.ownerDocument;
-    let lab = el.id ? d.querySelector(`label[for="${el.id}"]`) : null;
+    let lab = el.id ? d.querySelector(`label[for="${esc(el.id)}"]`) : null;
     if (!lab) lab = el.closest("label");
     if (lab) return norm(lab.textContent);
     // REDCap often renders: <input> <label>text</label> or bare text after the input
@@ -54,18 +73,19 @@
   // Find the control(s) for a variable. Returns null when not present on the page.
   function locate(name, doc) {
     const row = rowOf(name, doc);
-    const scope = row || doc;
+    if (!row) return null;
+    const scope = row;
     const all = (sel) => [...scope.querySelectorAll(sel)];
     const chk = all("input[type=checkbox]").filter((c) => c.name.startsWith(`__chk__${name}_RC_`));
-    if (chk.length) return { type: "checkbox", els: chk, row, anchor: row || chk[0] };
+    if (chk.length) return { type: "checkbox", els: chk, row, anchor: row };
     const rad = all("input[type=radio]").filter((r) => r.name === `${name}___radio` || r.name === name);
-    if (rad.length) return { type: "radio", els: rad, row, anchor: row || rad[0] };
-    const sel = scope.querySelector(`select[name="${name}"]`);
-    if (sel) return { type: "select", els: [sel], row, anchor: row || sel };
-    const ta = scope.querySelector(`textarea[name="${name}"]`);
-    if (ta) return { type: "text", els: [ta], row, anchor: row || ta };
-    const inp = all(`input[name="${name}"]`).find((i) => !["hidden", "radio", "checkbox", "button", "submit"].includes(i.type));
-    if (inp) return { type: "text", els: [inp], row, anchor: row || inp };
+    if (rad.length) return { type: "radio", els: rad, row, anchor: row };
+    const sel = scope.querySelector(`select[name="${esc(name)}"]`);
+    if (sel) return { type: "select", els: [sel], row, anchor: row };
+    const ta = scope.querySelector(`textarea[name="${esc(name)}"]`);
+    if (ta) return { type: "text", els: [ta], row, anchor: row };
+    const inp = all(`input[name="${esc(name)}"]`).find((i) => !["hidden", "radio", "checkbox", "button", "submit"].includes(i.type));
+    if (inp) return { type: "text", els: [inp], row, anchor: row };
     return null;
   }
 
@@ -175,7 +195,7 @@
 
   function isRedcapForm(doc) {
     doc = doc || g.document;
-    return !!(doc.querySelector("tr[sq_id]") || doc.querySelector('input[name="redcap_csrf_token"]') || doc.querySelector('[name$="___radio"]'));
+    return !!doc.querySelector("tr[sq_id]");
   }
 
   // Main loop. plan = {values:{...}}. Returns {paused, filled, mismatched, missing, blank, details}.
@@ -186,6 +206,12 @@
     const myToken = ctl.token;
     const stop = () => ctl.paused || ctl.token !== myToken;
     const overwrite = !!opts.overwrite;
+    // Wrong-patient guard: never fill when the page's record differs from the plan's record.
+    const pr = pageRecord(doc), want = plan && plan.record != null ? String(plan.record).trim() : "";
+    if (pr && want && pr.toLowerCase() !== want.toLowerCase()) {
+      return { paused: false, filled: [], mismatched: [], missing: [], blank: [], details: [], recordMismatch: { plan: want, page: pr } };
+    }
+    const recordUnconfirmed = !pr || !want;
     const done = new Map(); // name -> {ok, reason, verify}
     const progress = () => opts.onProgress && opts.onProgress({ done: done.size, total: items.length });
     progress();
@@ -195,7 +221,8 @@
       for (const it of items) {
         if (stop()) return finish(true);
         if (done.has(it.name)) continue;
-        const loc = locate(it.name, doc);
+        let loc = null;
+        try { loc = locate(it.name, doc); } catch (_) { done.set(it.name, { ok: false, reason: "invalid variable name", verify: () => false }); attempted++; continue; }
         if (!loc || !isVisible(loc.anchor)) continue;
         attempted++;
         let r;
@@ -219,9 +246,9 @@
       for (const n of missing) details.push({ name: n, s: "warn", m: "not on this page" });
       const blank = [];
       doc.querySelectorAll("tr[sq_id]").forEach((tr) => { const n = tr.getAttribute("sq_id"); if (!planned.has(n) && isVisible(tr)) blank.push(n); });
-      return { paused, filled, mismatched, missing, blank, details };
+      return { paused, filled, mismatched, missing, blank, details, recordUnconfirmed };
     }
   }
 
-  g.CPFill = { run, normalize, locate, isVisible, settle, createController, isRedcapForm, safeClick };
+  g.CPFill = { run, normalize, locate, isVisible, settle, createController, isRedcapForm, safeClick, pageRecord };
 })(globalThis);
