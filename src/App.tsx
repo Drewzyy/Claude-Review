@@ -234,7 +234,7 @@ const STEPS = [
   ["Run Citrix in a window", "Keep the Citrix/Epic window on your main display, not in full screen, with ChartPilot beside it or on another display."],
   ["Check your institution's rules", "Confirm screen capture and input automation are allowed on this computer and in your Citrix session. ChartPilot will not try to get around blocks."],
   ["Create your study", "Use the Study menu at the top and pick + New study (for example COBTT)."],
-  ["Install the Chrome extension (do this before adding forms)", "From the download page get ChartPilot-Chrome-Extension.zip and unzip it. In Chrome go to chrome://extensions, turn on Developer mode (top right), click Load unpacked, and pick the unzipped folder. Pin it from the puzzle icon."],
+  ["Install the Chrome extension (do this before adding forms)", "In ChartPilot open Chart Review > Autopilot and copy the extension folder path shown there. In Chrome go to chrome://extensions, turn on Developer mode (top right), click Load unpacked, and pick that folder. Pin it from the puzzle icon. Load it from this folder, not the download zip, so ChartPilot can refresh it for you on every update."],
   ["Add your forms", "Open each REDCap form in Chrome, click the extension, click Read this form, then in ChartPilot go to REDCap Configuration and click Paste from clipboard. If you can get the data dictionary CSV, load it too: it adds the branching logic."],
 ] as const;
 

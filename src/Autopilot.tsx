@@ -34,7 +34,8 @@ export function Pairing() {
       {msg && <div className="ok small">{msg}</div>}</>}
     {dir && <div className="small" style={{ marginTop: 8 }}>Extension folder: <span className="mono">{dir}</span>
       <div className="muted">Load the extension in Chrome from this folder once (chrome://extensions, Developer mode, Load unpacked). After that, app updates refresh it for you.</div>
-      <div className="row"><button onClick={() => revealItemInDir(dir).catch(() => setMsg("Could not open the folder. Open it from the path above."))}>Open folder</button></div></div>}
+      <div className="row"><button onClick={() => revealItemInDir(dir).catch(() => setMsg("Could not open the folder. Open it from the path above."))}>Open folder</button>
+        <button onClick={async () => { try { await navigator.clipboard.writeText(dir); setMsg("Folder path copied. In Chrome: chrome://extensions, Developer mode, Load unpacked, paste it."); } catch { setMsg("Select the path above and press Cmd+C."); } }}>Copy path</button></div></div>}
   </div>;
 }
 
