@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { suggestMap } from "./registry";
+import { suggestMap, patientVars, parseRegistry } from "./registry";
 
 const fields = [
   { variable: "age_at_dx", label: "Age at diagnosis" },
@@ -31,7 +31,18 @@ describe("suggestMap", () => {
   it("does not map a date column to a same-root but different field", () => {
     const f = [{ variable: "surgery_type", label: "Surgery type" }, { variable: "surgery_date", label: "Surgery date" }];
     expect(suggestMap(["Surgery date"], f, {}, "ID")["Surgery date"]).toBe("surgery_date");
-    // with only surgery_type present, a single shared token (0.5) must not be proposed
     expect(suggestMap(["Surgery date"], [f[0]], {}, "ID")["Surgery date"]).toBeUndefined();
+  });
+});
+
+describe("patientVars", () => {
+  const reg = parseRegistry("record,MRN,Surgery Date\n101,E12345,2024-03-15\n102,E67890,2024-04-01\n");
+  it("pulls the MRN and date for a record id from the chosen columns", () => {
+    const v = patientVars(reg, { idCol: "record", mrnCol: "MRN", dateCol: "Surgery Date" }, "102");
+    expect(v).toMatchObject({ mrn: "E67890", encounter_date: "2024-04-01", found: true });
+  });
+  it("returns not found for an unknown id and blanks when columns are unset", () => {
+    expect(patientVars(reg, { idCol: "record", mrnCol: "MRN" }, "999").found).toBe(false);
+    expect(patientVars(reg, { idCol: "record" }, "101")).toMatchObject({ mrn: "", encounter_date: "", found: true });
   });
 });

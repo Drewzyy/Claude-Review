@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { findCandidates, parseOcrOutput, Candidate } from "./core/extract";
 import { RuleSet, ranked } from "./core/learning";
 import { Route } from "./core/navigate";
+import { parseRegistry, patientVars } from "./core/registry";
+import type { RegCfg } from "./Pages";
 import { readScreen, runWithOverlay } from "./Auto";
 import { Dictionary, RedcapField } from "./core/redcap";
 import { visibility } from "./core/branching";
@@ -28,8 +30,8 @@ async function capture(mode: "region" | "screen", onlyIfChanged: boolean): Promi
   return invoke<string>("capture_text", { mode, onlyIfChanged });
 }
 
-export default function Review({ dict, study, setStudy, r, setR, rules, learn, log, routes }: { dict: Dictionary | null; study: Study; setStudy: (s: Study) => void; r: ReviewState; setR: (f: (r: ReviewState) => ReviewState) => void;
-  rules: RuleSet; learn: (variable: string, location: string, term: string) => void; log: (what: string) => void; routes: Route[] }) {
+export default function Review({ dict, study, setStudy, r, setR, rules, learn, log, routes, registry }: { dict: Dictionary | null; study: Study; setStudy: (s: Study) => void; r: ReviewState; setR: (f: (r: ReviewState) => ReviewState) => void;
+  rules: RuleSet; learn: (variable: string, location: string, term: string) => void; log: (what: string) => void; routes: Route[]; registry?: RegCfg }) {
   const e = r.entries, form = r.form;
   const setForm = (form: string) => setR((x) => ({ ...x, form }));
   const [sel, setSel] = useState("");
@@ -65,6 +67,26 @@ export default function Review({ dict, study, setStudy, r, setR, rules, learn, l
   const lines = useMemo(() => chart.split(/\r?\n/).filter((l) => l.trim()), [chart]);
   const [route, setRoute] = useState(""), [running, setRunning] = useState(false), [runLog, setRunLog] = useState<string[]>([]);
   const [mrn, setMrn] = useState(""), [encDate, setEncDate] = useState(""); // filled per patient; never saved, only used to open the chart
+  const [fromReg, setFromReg] = useState(false);
+  // Prefill MRN and encounter date from the registry row for this record, so the right patient is guaranteed and you don't retype.
+  useEffect(() => {
+    let off = false;
+    (async () => {
+      if (!isTauri() || !registry?.path || !(registry.mrnCol || registry.dateCol)) return;
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        const isX = /\.xlsx?$/i.test(registry.path);
+        let text: string;
+        if (isX) { const X = await import("xlsx"); const wb = X.read(await invoke<string>("read_b64", { path: registry.path }), { type: "base64" }); text = X.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]], { blankrows: false }); }
+        else text = await invoke<string>("read_text", { path: registry.path });
+        const pv = patientVars(parseRegistry(text, isX ? "," : undefined), registry, r.id);
+        if (off || !pv.found) return;
+        if (pv.mrn) setMrn(pv.mrn); if (pv.encounter_date) setEncDate(pv.encounter_date);
+        if (pv.mrn || pv.encounter_date) setFromReg(true);
+      } catch { /* leave the fields for manual entry */ }
+    })();
+    return () => { off = true; };
+  }, [registry?.path, registry?.mrnCol, registry?.dateCol, r.id]);
   if (!dict) return <><h2>Reviews</h2><div className="card">Add the REDCap form first: open the REDCap form tab, or drop the data dictionary into the project.</div></>;
 
   // values REDCap would hold, for branching (checkbox values expand to var___code)
@@ -162,9 +184,9 @@ export default function Review({ dict, study, setStudy, r, setR, rules, learn, l
             <button className="primary" disabled={running || !(route || suggestedRoute)} onClick={autoFind}>{running ? "Working" : "Auto-find in Epic"}</button>
           </div>}
           {okRoutes.some(needsPatient) && (route || suggestedRoute) && needsPatient(okRoutes.find((x) => x.name === (route || suggestedRoute))!) && <div className="row" style={{ margin: "0 0 8px" }}>
-            <input style={{ width: 130 }} placeholder="patient MRN" value={mrn} onChange={(ev) => setMrn(ev.target.value)} />
-            <input style={{ width: 130 }} placeholder="encounter date" value={encDate} onChange={(ev) => setEncDate(ev.target.value)} />
-            <span className="muted small">Used only to open the chart. Not saved.</span>
+            <input style={{ width: 130 }} placeholder="patient MRN" value={mrn} onChange={(ev) => { setMrn(ev.target.value); setFromReg(false); }} />
+            <input style={{ width: 130 }} placeholder="encounter date" value={encDate} onChange={(ev) => { setEncDate(ev.target.value); setFromReg(false); }} />
+            <span className="muted small">{fromReg ? "From your registry for this record. Used only to open the chart, not saved." : "Used only to open the chart. Not saved."}</span>
           </div>}
           {scanMsg && <p className="muted small">{scanMsg}</p>}
           {runLog.length > 0 && <details className="small"><summary className="muted">What it did</summary>{runLog.map((l, i) => <div key={i}>{l}</div>)}</details>}

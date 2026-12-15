@@ -11,6 +11,15 @@ function overlap(a: Set<string>, b: Set<string>): number {
   const inter = A.filter((t) => B.has(t)).length;
   return inter / Math.max(A.length, B.size);
 }
+/** The MRN and encounter date for a record id, read from the columns the user chose. Empty when not found or not configured. */
+export function patientVars(reg: Registry, cfg: { idCol: string; mrnCol?: string; dateCol?: string }, id: string): { mrn: string; encounter_date: string; found: boolean } {
+  const f = findRow(reg, cfg.idCol, id, true);
+  if ("error" in f) return { mrn: "", encounter_date: "", found: false };
+  const row = reg.rows[f.index];
+  const col = (name?: string) => { if (!name) return ""; const i = reg.headers.indexOf(name); return i >= 0 ? (row[i] ?? "").trim() : ""; };
+  return { mrn: col(cfg.mrnCol), encounter_date: col(cfg.dateCol), found: true };
+}
+
 /**
  * Propose a column -> REDCap variable for each unmapped registry column, deterministically:
  * exact normalized name/label match wins; otherwise the best token overlap above `min`.

@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Obs, excludeRects, parseObs, Rect, toNorm } from "./core/extract";
+import { useEffect, useRef, useState } from "react";
+import { Obs, boxAtPoint, excludeRects, parseObs, Rect, toNorm } from "./core/extract";
 import { findLabel, Route, runRoute, RunResult } from "./core/navigate";
 
 const core = () => import("@tauri-apps/api/core");
@@ -20,6 +20,10 @@ export async function ownRects(): Promise<Rect[]> {
     out.push(toNorm({ x: p.x, y: p.y, w: s.width, h: s.height }, mon));
   }
   return out;
+}
+export async function cursorPos(): Promise<{ x: number; y: number }> {
+  const [x, y] = await invoke<[number, number]>("cursor_pos");
+  return { x, y };
 }
 export async function readScreen(onlyIfChanged = false): Promise<Obs[] | "UNCHANGED"> {
   const out = await invoke<string>("capture_text", { mode: "screen", onlyIfChanged });
@@ -80,9 +84,31 @@ export function Control() {
 export function Routes({ routes, setRoutes }: { routes: Route[]; setRoutes: (r: Route[]) => void }) {
   const [name, setName] = useState(""), [label, setLabel] = useState(""), [expectT, setExpect] = useState(""), [msg, setMsg] = useState(""), [cur, setCur] = useState(-1), [searchText, setSearchText] = useState("");
   const [status, setStatus] = useState<[boolean, boolean, boolean] | null>(null);
+  const [capturing, setCapturing] = useState(false);
   useEffect(() => { if (isTauri()) invoke<[boolean, boolean, boolean]>("auto_status").then(setStatus).catch(() => {}); }, []);
   const r = routes[cur];
   const upd = (p: Partial<Route>) => setRoutes(routes.map((x, i) => (i === cur ? { ...x, ...p, approved: p.approved ?? false } : x)));
+  // Practice capture: point at a tab in Epic and press Cmd+Shift+K. We read the screen + cursor and record that label.
+  const routesRef = useRef(routes), curRef = useRef(cur);
+  routesRef.current = routes; curRef.current = cur;
+  const captureStep = async () => {
+    try {
+      const i = curRef.current; if (i < 0) { setMsg("Pick or add a route first, then capture."); return; }
+      const o = await readScreen(); if (o === "UNCHANGED") return;
+      const { x, y } = await cursorPos();
+      const hit = boxAtPoint(o, x, y);
+      if (!hit) { setMsg("Point the mouse at a tab or link in Epic, then press Cmd+Shift+K."); return; }
+      const rr = routesRef.current, step = { label: hit.text, x: hit.x + (hit.w ?? 0) / 2, y: 1 - hit.y, kind: "click" as const };
+      setRoutes(rr.map((z, j) => (j === i ? { ...z, steps: [...z.steps, step], approved: false } : z)));
+      setMsg(`Recorded "${hit.text}". Click it yourself in Epic, point at the next one, press Cmd+Shift+K.`);
+    } catch (e) { setMsg(String(e)); }
+  };
+  useEffect(() => {
+    if (!capturing || !isTauri()) return;
+    let un = () => {};
+    ev().then(async ({ listen }) => { un = await listen("cp-capture", () => { captureStep(); }); });
+    return () => un();
+  }, [capturing]);
   const addStep = async (openPatient = false) => {
     if (!isTauri()) return setMsg("Works in the installed Mac app.");
     try {
@@ -112,6 +138,11 @@ export function Routes({ routes, setRoutes }: { routes: Route[]; setRoutes: (r: 
       <button className="pill" onClick={() => { if (name.trim()) { setRoutes([...routes, { name: name.trim(), steps: [], approved: false, scrollPages: 3 }]); setCur(routes.length); setName(""); } }}>Add route</button>
     </div>
     {r && <>
+      <div className="row" style={{ margin: "0 0 6px" }}>
+        {!capturing ? <button className="pill" disabled={!status?.[2]} title={status?.[2] ? "" : "Turn on Accessibility first"} onClick={() => { setCapturing(true); setMsg("Capture on. Point at a tab or link in Epic and press Cmd+Shift+K to record it. Click Done when finished."); }}>Practice capture</button>
+          : <button className="stop" onClick={() => { setCapturing(false); setMsg("Capture off."); }}>Done capturing</button>}
+        <span className="muted small">{capturing ? "Point at each tab in Epic, press Cmd+Shift+K. Then mark one step as open-patient and add the encounter step if you want." : "Record steps by pointing instead of typing labels."}</span>
+      </div>
       <ol className="small">{r.steps.map((s, i) => <li key={i}>{s.rebanner ? <>Open the patient (type the MRN into <b>{s.label}</b>)</> : s.kind === "row" ? <>Open the encounter matching the date</> : s.kind === "search" ? <>Search <b>{s.label}</b> for <b>{s.text}</b></> : s.kind === "scroll" ? <>Scroll</> : <>Click <b>{s.label}</b></>}{s.expect && <> then expect <b>{s.expect}</b></>} <button className="pill" onClick={() => upd({ steps: r.steps.filter((_, j) => j !== i) })}>remove</button></li>)}</ol>
       <div className="row">
         <input placeholder="text of the tab or link, exactly as on screen" value={label} onChange={(e) => setLabel(e.target.value)} />

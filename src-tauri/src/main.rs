@@ -119,8 +119,12 @@ fn main() {
         .plugin(tauri_plugin_http::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _sc, ev| {
-                    if ev.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed { auto::halt(app, "hotkey"); }
+                .with_handler(|app, sc, ev| {
+                    use tauri::Emitter;
+                    use tauri_plugin_global_shortcut::{Code, ShortcutState};
+                    if ev.state() != ShortcutState::Pressed { return; }
+                    if sc.key == Code::KeyK { let _ = app.emit("cp-capture", ()); }
+                    else { auto::halt(app, "hotkey"); }
                 })
                 .build(),
         )
@@ -130,10 +134,12 @@ fn main() {
             use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
             let sc = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Period);
             auto::HOTKEY_OK.store(app.global_shortcut().register(sc).is_ok(), Ordering::SeqCst);
+            let kc = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::KeyK);
+            if let Err(e) = app.global_shortcut().register(kc) { eprintln!("capture hotkey failed: {e}"); }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![capture_text, read_text, write_text, read_b64, write_b64,
-            auto::auto_click, auto::auto_scroll, auto::auto_type, auto::auto_set, auto::auto_status, auto::overlay,
+            auto::auto_click, auto::auto_scroll, auto::auto_type, auto::auto_set, auto::auto_status, auto::overlay, auto::cursor_pos,
             bridge::bridge_info, bridge::bridge_take, bridge::bridge_set_plan, bridge::bridge_clear_plan, ext_dir])
         .run(tauri::generate_context!())
         .expect("error while running ChartPilot");

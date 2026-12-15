@@ -200,7 +200,7 @@ export default function App() {
           <div className="row">{(["Reviews", "REDCap form", "Registry", "Autopilot"] as ReviewTab[]).map((t) => <button key={t} className={t === tab ? "pill on" : "pill"} onClick={() => setTab(t)}>{t}</button>)}</div>
           {!v.active ? <div className="card">Pick or create a study at the top, or open a project and click Open chart review. <button className="primary" onClick={newStudy}>New study</button></div> : <>
             {tab === "Reviews" && (r ? <><button className="pill" onClick={() => setV((x) => ({ ...x, current: "" }))}>All reviews</button>
-              <Review key={v.current} dict={dict} study={cfg?.rules ?? exampleStudy} setStudy={(rules) => setCfg((c) => ({ ...c, rules }))} r={r} setR={setR} rules={rules} learn={learn} log={log} routes={cfg?.routes ?? []} /></>
+              <Review key={v.current} dict={dict} study={cfg?.rules ?? exampleStudy} setStudy={(rules) => setCfg((c) => ({ ...c, rules }))} r={r} setR={setR} rules={rules} learn={learn} log={log} routes={cfg?.routes ?? []} registry={cfg?.registry} /></>
               : <Reviews v={v} setV={setV} dict={dict} />)}
             {tab === "REDCap form" && <RedcapConfig dict={dict} setDict={(d) => setCfg((c) => ({ ...c, dict: d }))} />}
             {tab === "Registry" && <RegistryPage key={v.active} dict={dict} reviews={studyReviews} cfg={cfg?.registry ?? { path: "", idCol: "", map: {} }} setCfg={(registry) => setCfg((c) => ({ ...c, registry }))} log={log} />}

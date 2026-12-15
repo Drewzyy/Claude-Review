@@ -62,7 +62,7 @@ export function Activity({ items }: { items: { t: string; what: string }[] }) {
     <table><tbody>{[...items].reverse().map((a, i) => <tr key={i}><td className="muted small" style={{ width: 180 }}>{new Date(a.t).toLocaleString()}</td><td>{a.what}</td></tr>)}</tbody></table></>;
 }
 
-export interface RegCfg { path: string; idCol: string; map: Record<string, string> } // column -> REDCap variable
+export interface RegCfg { path: string; idCol: string; map: Record<string, string>; mrnCol?: string; dateCol?: string } // column -> REDCap variable
 export function RegistryPage({ dict, reviews, cfg, setCfg, log }: { dict: Dictionary | null; reviews: ReviewState[]; cfg: RegCfg; setCfg: (c: RegCfg) => void; log: (w: string) => void }) {
   const [reg, setReg] = useState<Registry | null>(null), [err, setErr] = useState(""), [msg, setMsg] = useState("");
   const [rid, setRid] = useState(""), [prev, setPrev] = useState<{ row: number; changes: Change[]; errors: string[] } | null>(null);
@@ -119,6 +119,10 @@ export function RegistryPage({ dict, reviews, cfg, setCfg, log }: { dict: Dictio
       <div className="card">
         <div className="row"><span>Match rows by</span><select value={cfg.idCol} onChange={(e) => setCfg({ ...cfg, idCol: e.target.value })}>{reg.headers.map((h) => <option key={h}>{h}</option>)}</select>
           {/mrn|dob|birth/i.test(cfg.idCol) && <label className="warn small"><input type="checkbox" checked={allowId} onChange={() => setAllowId(!allowId)} /> I approve matching on this identifier</label>}</div>
+        <div className="row"><span className="small">For opening charts in Epic:</span>
+          <span className="small">MRN column</span><select value={cfg.mrnCol ?? ""} onChange={(e) => setCfg({ ...cfg, mrnCol: e.target.value || undefined })}><option value="">(none)</option>{reg.headers.map((h) => <option key={h}>{h}</option>)}</select>
+          <span className="small">Encounter date</span><select value={cfg.dateCol ?? ""} onChange={(e) => setCfg({ ...cfg, dateCol: e.target.value || undefined })}><option value="">(none)</option>{reg.headers.map((h) => <option key={h}>{h}</option>)}</select>
+          <span className="muted small">ChartPilot uses these to open the right patient and encounter. They are never written back.</span></div>
         <h2>Which REDCap field fills each column</h2>
         <div className="row" style={{ margin: "4px 0" }}>
           <button className="pill" onClick={() => {

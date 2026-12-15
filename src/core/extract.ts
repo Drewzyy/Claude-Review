@@ -28,6 +28,18 @@ export function excludeRects(obs: Obs[], rects: Rect[]): Obs[] {
     return !rects.some((r) => cx >= r.x && cx <= r.x + r.w && cyTop >= r.y && cyTop <= r.y + r.h);
   });
 }
+/** The OCR box under a cursor point (px, py normalized top-left). Used to record a route step from where the mouse points. */
+export function boxAtPoint(obs: Obs[], px: number, py: number, pad = 0.01): Obs | null {
+  let best: { o: Obs; d: number } | null = null;
+  for (const o of obs) {
+    if (!o.text.trim()) continue;
+    const left = o.x, right = o.x + (o.w ?? 0), cyTop = 1 - o.y, half = (o.h ?? 0) / 2 + pad;
+    if (px < left - pad || px > right + pad || Math.abs(cyTop - py) > half) continue;
+    const d = Math.abs(cyTop - py) + Math.max(0, left - px) + Math.max(0, px - right);
+    if (!best || d < best.d) best = { o, d };
+  }
+  return best ? best.o : null;
+}
 export function parseOcrOutput(out: string, exclude: Rect[] = []): { rows: string[]; lowConf: number; obs: Obs[] } {
   const obs = excludeRects(parseObs(out), exclude);
   return { rows: groupRows(obs), lowConf: obs.filter((o) => o.conf < 0.5).length, obs };

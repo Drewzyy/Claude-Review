@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { groupRows, parseOcrOutput, findCandidates, toNorm, excludeRects } from "./extract";
+import { groupRows, parseOcrOutput, findCandidates, toNorm, excludeRects, boxAtPoint } from "./extract";
 import { RedcapField } from "./redcap";
 const F = (o: Partial<RedcapField>): RedcapField => ({ variable: "x", form: "f", section: "", type: "text", label: "", choices: [], note: "", validation: "", min: "", max: "", identifier: false, branching: "", required: false, ...o });
 
@@ -47,5 +47,20 @@ describe("ignore ChartPilot's own window", () => {
       { y: 0.9, x: 0.1, w: 0.1, h: 0.02, conf: 1, text: "left of window" },
     ], [r]);
     expect(kept.map((o) => o.text)).toEqual(["below window", "left of window"]);
+  });
+});
+
+describe("boxAtPoint", () => {
+  // Vision y is the center from the bottom; a label near the top of the screen has a high y.
+  const obs = [
+    { text: "Chart Review", x: 0.1, y: 0.7, w: 0.12, h: 0.03, conf: 1 }, // center top-down y = 0.3
+    { text: "Labs", x: 0.3, y: 0.65, w: 0.06, h: 0.03, conf: 1 }, // center top-down y = 0.35
+  ];
+  it("returns the label under the cursor point (top-left normalized)", () => {
+    expect(boxAtPoint(obs, 0.15, 0.3)?.text).toBe("Chart Review");
+    expect(boxAtPoint(obs, 0.32, 0.35)?.text).toBe("Labs");
+  });
+  it("returns null when the cursor is not on any text", () => {
+    expect(boxAtPoint(obs, 0.8, 0.8)).toBeNull();
   });
 });

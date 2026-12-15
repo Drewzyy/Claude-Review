@@ -42,6 +42,13 @@ mod mac {
         let p = e.location();
         Ok((p.x, p.y))
     }
+    /// Cursor on the main display, normalized 0..1, top-left origin (inverse of `point`).
+    pub fn cursor_norm() -> Result<[f64; 2], String> {
+        let (x, y) = cursor()?;
+        let b = CGDisplay::main().bounds();
+        if b.size.width <= 0.0 || b.size.height <= 0.0 { return Err("no display".into()); }
+        Ok([((x - b.origin.x) / b.size.width).clamp(0.0, 1.0), ((y - b.origin.y) / b.size.height).clamp(0.0, 1.0)])
+    }
     pub fn post_mouse(kind: CGEventType, p: CGPoint) -> Result<(), String> {
         let e = CGEvent::new_mouse_event(src()?, kind, p, CGMouseButton::Left).map_err(|_| "mouse event failed".to_string())?;
         e.post(CGEventTapLocation::HID);
@@ -154,6 +161,15 @@ pub fn auto_set(app: AppHandle, run: bool) -> Result<(), String> {
         STOP.store(false, Ordering::SeqCst);
     } else { halt(&app, "stop"); }
     Ok(())
+}
+
+/// Mouse position on the main display as [x, y], normalized 0..1, top-left origin.
+#[tauri::command]
+pub fn cursor_pos() -> Result<[f64; 2], String> {
+    #[cfg(target_os = "macos")]
+    { mac::cursor_norm() }
+    #[cfg(not(target_os = "macos"))]
+    { Err("cursor position is only available in the Mac app".into()) }
 }
 
 #[tauri::command]
