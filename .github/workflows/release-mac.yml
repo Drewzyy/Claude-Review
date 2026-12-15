@@ -54,6 +54,12 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin ${{ steps.sign.outputs.cfg }}
+      - name: Verify app signature identifier
+        run: |
+          APP=$(find src-tauri/target -name ChartPilot.app -type d | head -1)
+          echo "app: $APP"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep -iE "Identifier|Signature|flags|Sealed|TeamIdentifier" || true
+          spctl -a -vv "$APP" 2>&1 || true
       - name: Attach Chrome extension
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
         run: |
