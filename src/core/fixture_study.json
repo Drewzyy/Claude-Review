@@ -1,6 +1,6 @@
 {
   "name": "Example (synthetic)",
-  "protocolNote": "Synthetic example only. COBTT rules must come from its imported protocol, not from this file.",
+  "protocolNote": "Synthetic example only. A real study's rules must come from its imported protocol, not from this file.",
   "sourceRank": ["bloodbank", "anesthesia_mar", "transfusion_flowsheet", "nursing_note", "discharge_summary"],
   "fields": [
     { "variable": "arrival_lactate", "primary": ["labs"], "secondary": ["abg", "poc_istat"],

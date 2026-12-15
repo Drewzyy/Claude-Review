@@ -26,7 +26,7 @@
 - REDCap data dictionary import: CSV parsing, all field types, choices, validation, required, identifier flags, warnings for duplicates and missing choices.
 - Branching logic evaluator: `=`, `<>`, `!=`, `<`, `>`, `<=`, `>=`, `and`, `or`, `not`, parentheses, checkbox `[var(code)]`, event-prefixed variables. Unsupported syntax (functions like `datediff`) returns "unknown" instead of guessing.
 - Live preview: set test values and see which conditional fields appear.
-- Study config as data (`studies/example.json`, synthetic). COBTT rules must come from its protocol file, which has not been imported yet.
+- Study config as data (`studies/example.json`, synthetic). A real study's rules must come from its imported protocol file.
 - Missing-data states: NOT_FOUND, NOT_DOCUMENTED (only when the study's absence rule applies and every required location was searched), UNVERIFIED, CONFLICT.
 - Field value validation (verification layer 5): choice codes, checkbox subsets, integer, number, fixed decimals (refuses to round), min/max, dates and datetimes in the field's display format. `today`/`now` bounds are flagged, not checked.
 - Timestamp parsing for Epic formats without timezone drift; rejects 2-digit years unless a pivot is configured; never invents a time; explicit window boundaries.

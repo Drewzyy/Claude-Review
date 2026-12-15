@@ -54,8 +54,8 @@ export function suggestMap(headers: string[], fields: { variable: string; label:
 }
 
 export interface Registry { headers: string[]; rows: string[][]; delimiter: "," | "\t" }
-/** Many real registries put a title banner above the column headers (the JN Blood Tx sheet
- *  starts the headers on row 9). Pick the header row as the first row, within the first 25,
+/** Many real registries put a title banner above the column headers, so the real headers
+ *  start several rows down. Pick the header row as the first row, within the first 25,
  *  that has the most non-empty cells. A normal file whose first row is already the header
  *  returns 0, so nothing changes for the common case. */
 export function headerRow(rows: string[][]): number {

@@ -126,7 +126,7 @@ import def from "../../studies/default.json";
 describe("migration", () => {
   it("drops the old synthetic example rules, keeps real ones", () => {
     expect(cleanRules(S, def as Study).fields).toEqual([]);
-    const real = { ...S, name: "COBTT v2" };
+    const real = { ...S, name: "Example Study v2" };
     expect(cleanRules(real, def as Study)).toBe(real);
   });
 });
