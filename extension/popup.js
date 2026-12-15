@@ -9,7 +9,13 @@ async function refreshConn() {
   const c = $("conn");
   if (!cpToken) { c.className = "m"; c.textContent = "Not paired. Paste the token shown in ChartPilot, then Save."; return false; }
   const r = await CPBridge.ping();
-  if (r.ok) { c.className = "ok"; c.textContent = `Connected (port ${r.port})`; return true; }
+  if (r.ok) { c.className = "ok"; c.textContent = `Connected (port ${r.port})`;
+    if (r.appVersion) {
+      const mine = chrome.runtime.getManifest().version;
+      c.textContent += `. Extension v${mine}, app v${r.appVersion}`;
+      if (CPBridge.semverNewer(r.appVersion, mine)) c.textContent += ". A newer ChartPilot is installed. Reopen the app, then reload the extension.";
+    }
+    return true; }
   c.className = "bad";
   c.textContent = r.error === "bad-token" ? "ChartPilot rejected this token. Paste it again." : "ChartPilot is not reachable. Is the app running? (Clipboard mode still works.)";
   return false;

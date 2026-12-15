@@ -86,6 +86,30 @@ fn write_b64(path: String, data: String) -> Result<(), String> {
     std::fs::write(&path, b).map_err(|e| e.to_string())
 }
 
+/// Copy the bundled extension to app_data_dir/extension when the version marker differs. Flat dir only.
+fn sync_extension(app: &tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let ver = env!("CARGO_PKG_VERSION");
+    let src = app.path().resource_dir().map_err(|e| e.to_string())?.join("extension");
+    let dst = app.path().app_data_dir().map_err(|e| e.to_string())?.join("extension");
+    let marker = dst.join(".cp-version");
+    if std::fs::read_to_string(&marker).map(|s| s.trim() == ver).unwrap_or(false) { return Ok(()); }
+    std::fs::create_dir_all(&dst).map_err(|e| e.to_string())?;
+    for ent in std::fs::read_dir(&src).map_err(|e| e.to_string())? {
+        let p = ent.map_err(|e| e.to_string())?.path();
+        let name = match p.file_name() { Some(n) if n != ".cp-version" => n.to_owned(), _ => continue };
+        if p.is_file() { std::fs::copy(&p, dst.join(name)).map_err(|e| e.to_string())?; }
+    }
+    std::fs::write(&marker, ver).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn ext_dir(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri::Manager;
+    let d = app.path().app_data_dir().map_err(|e| e.to_string())?.join("extension");
+    Ok(d.to_string_lossy().into_owned())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -102,6 +126,7 @@ fn main() {
         )
         .setup(|app| {
             bridge::start();
+            if let Err(e) = sync_extension(app.handle()) { eprintln!("extension sync failed: {e}"); }
             use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
             let sc = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Period);
             auto::HOTKEY_OK.store(app.global_shortcut().register(sc).is_ok(), Ordering::SeqCst);
@@ -109,7 +134,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![capture_text, read_text, write_text, read_b64, write_b64,
             auto::auto_click, auto::auto_scroll, auto::auto_type, auto::auto_set, auto::auto_status, auto::overlay,
-            bridge::bridge_info, bridge::bridge_take, bridge::bridge_set_plan, bridge::bridge_clear_plan])
+            bridge::bridge_info, bridge::bridge_take, bridge::bridge_set_plan, bridge::bridge_clear_plan, ext_dir])
         .run(tauri::generate_context!())
         .expect("error while running ChartPilot");
 }

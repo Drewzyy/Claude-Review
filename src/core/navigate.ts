@@ -2,13 +2,46 @@
 // never types, never clicks risky words, and stops if the patient banner changes.
 import { Obs } from "./extract";
 
-// x,y: normalized top-left coords of the taught click. kind: click a tab (default), search = click then type + Enter, scroll = move the view.
-export interface Step { label: string; x: number; y: number; expect?: string; kind?: "click" | "search" | "scroll"; text?: string; lines?: number }
+// x,y: normalized top-left coords of the taught click. kind: click a tab (default), search = click then type + Enter,
+// scroll = move the view, row = click the on-screen row containing `text` (e.g. an encounter date).
+// rebanner: after this step the patient/context changes on purpose; confirm `expect` (or `text`) shows in the new
+// banner, then re-anchor to it. Used to open a patient by MRN without tripping the wrong-patient guard.
+export interface Step { label: string; x: number; y: number; expect?: string; kind?: "click" | "search" | "scroll" | "row"; text?: string; lines?: number; rebanner?: boolean }
 export interface Route { name: string; steps: Step[]; approved: boolean; scrollPages: number }
 export const BLOCK = /\b(sign|signed|submit|order|orders|accept|discontinue|delete|cosign|refuse|close|log ?out|sign ?out|exit|cancel|remove|verify|release|send|print|new note|edit)\b/i;
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 const center = (o: Obs) => ({ x: o.x + (o.w ?? 0) / 2, y: 1 - o.y });
+
+// {{mrn}} -> vars.mrn. Leaves unknown placeholders as "".
+export const subst = (s: string | undefined, vars: Record<string, string>) => (s ?? "").replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => vars[k] ?? "");
+
+// Dates in a string as [year, month, day], order-aware, so Feb 1 never matches Jan 2.
+const parseDates = (s: string): [number, number, number][] => {
+  const out: [number, number, number][] = [];
+  for (const m of s.matchAll(/\b(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})\b/g)) out.push([+m[1], +m[2], +m[3]]); // Y-M-D
+  for (const m of s.matchAll(/\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})\b/g)) out.push([+m[3] < 100 ? 2000 + +m[3] : +m[3], +m[1], +m[2]]); // M/D/Y (US)
+  return out;
+};
+// Does an OCR line name this encounter date? Matches on year (2- or 4-digit), month and day in order.
+export function dateMatches(line: string, date: string): boolean {
+  const want = parseDates(date)[0];
+  if (!want) return norm(line).includes(norm(date)); // not a recognizable date: fall back to literal
+  const [y, mo, d] = want;
+  return parseDates(line).some(([y2, m2, d2]) => (y2 === y || y2 % 100 === y % 100) && m2 === mo && d2 === d);
+}
+
+/** The on-screen row whose text names `target`, nearest the taught spot. Ignores the banner strip and an untaught (0,0) spot. */
+export function findRowByText(obs: Obs[], target: string, isDate: boolean, near?: { x: number; y: number }, tol = 0.15, bannerTop = 0.2): { x: number; y: number } | { error: string } {
+  if (BLOCK.test(target)) return { error: `"${target}" contains a blocked word` };
+  const realNear = near && (near.x !== 0 || near.y !== 0) ? near : undefined; // (0,0) means "no taught spot"
+  let hits = obs.filter((o) => 1 - o.y > bannerTop && !BLOCK.test(o.text) && (isDate ? dateMatches(o.text, target) : norm(o.text).includes(norm(target))));
+  if (realNear) { const inTol = hits.filter((o) => Math.abs(center(o).y - realNear.y) <= tol); if (inTol.length) hits = inTol; }
+  if (!hits.length) return { error: "could not find the encounter row for that date on screen" };
+  if (realNear) hits.sort((a, b) => Math.abs(center(a).y - realNear.y) - Math.abs(center(b).y - realNear.y));
+  else if (hits.length > 1) return { error: "that date appears more than once, not sure which encounter to open" };
+  return center(hits[0]);
+}
 
 /** The single on-screen box for a label, near where it was taught. */
 export function findLabel(obs: Obs[], label: string, near?: { x: number; y: number }, tol = 0.12): { x: number; y: number } | { error: string } {
@@ -39,38 +72,76 @@ export function sameBanner(a: string, b: string): boolean {
 export interface Deps { read(): Promise<Obs[]>; click(x: number, y: number): Promise<void>; scroll(lines: number): Promise<void>; type(text: string, enter: boolean): Promise<void>; sleep(ms: number): Promise<void>; stopped(): boolean; status(s: string): void }
 export interface RunResult { ok: boolean; log: string[]; pages: string[][]; error?: string }
 
-export async function runRoute(r: Route, d: Deps, settleMs = 1500): Promise<RunResult> {
+export async function runRoute(r: Route, d: Deps, settleMs = 1500, vars: Record<string, string> = {}): Promise<RunResult> {
   const log: string[] = [], pages: string[][] = [];
-  const fail = (error: string): RunResult => { log.push(`Stopped: ${error}`); return { ok: false, log, pages, error }; };
+  // Never let an MRN, date or other substituted value reach a log line, status or the Discord digest.
+  const secret = Object.values(vars).filter((v) => v && v.length >= 2);
+  const redact = (s: string) => secret.reduce((acc, v) => acc.split(v).join("[value]"), s);
+  const say = (s: string) => d.status(redact(s));
+  const note = (s: string) => log.push(redact(s));
+  const fail = (error: string): RunResult => { note(`Stopped: ${error}`); return { ok: false, log, pages, error: redact(error) }; };
   if (!r.approved) return fail("route is not approved");
   let screen = await d.read();
-  const start = banner(screen);
+  let start = banner(screen);
   if (!start) return fail("cannot read the patient banner at the top of the screen");
   for (const [i, st] of r.steps.entries()) {
     if (d.stopped()) return fail("stopped by you");
     if (!sameBanner(start, banner(screen))) return fail("patient banner changed");
     const kind = st.kind ?? "click";
     if (kind === "scroll") {
-      d.status(`Step ${i + 1}/${r.steps.length}: scrolling`);
+      say(`Step ${i + 1}/${r.steps.length}: scrolling`);
       await d.scroll(st.lines ?? -8); await d.sleep(800); screen = await d.read();
       if (!sameBanner(start, banner(screen))) return fail("patient banner changed");
-      log.push(`Scrolled ${st.lines ?? -8} lines`); continue;
+      note(`Scrolled ${st.lines ?? -8} lines`); continue;
     }
-    if (kind === "search" && st.text && BLOCK.test(st.text)) return fail(`refused to type "${st.text}": looks like an action, not a search`);
-    d.status(`Step ${i + 1}/${r.steps.length}: ${kind === "search" ? `searching ${st.label}` : `opening ${st.label}`}`);
+    const typed = subst(st.text, vars); // MRN / encounter date / search term with templates filled
+    if ((kind === "search" || kind === "row") && !typed) return fail(`step ${i + 1} needs a value (${st.label}) but none was provided`);
+    if ((kind === "search" || kind === "row") && BLOCK.test(typed)) return fail(`refused "${typed}": looks like an action, not a search`);
+    if (kind === "row") {
+      say(`Step ${i + 1}/${r.steps.length}: opening the encounter`);
+      let ok = false;
+      for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+        const at = findRowByText(screen, typed, true, st);
+        if ("error" in at) { if (attempt) return fail(at.error); await d.sleep(settleMs); screen = await d.read(); if (!sameBanner(start, banner(screen))) return fail("patient banner changed"); continue; }
+        if (d.stopped()) return fail("stopped by you");
+        await d.click(at.x, at.y); await d.sleep(settleMs); screen = await d.read();
+        if (!sameBanner(start, banner(screen))) return fail("patient banner changed");
+        ok = !st.expect || norm(screen.map((o) => o.text).join(" ")).includes(norm(subst(st.expect, vars)));
+        note(`Opened the encounter${ok ? "" : `, did not see "${st.expect}" yet`}`);
+      }
+      if (!ok) return fail(`after opening the encounter, "${st.expect}" did not appear`);
+      continue;
+    }
+    if (kind === "search" && st.rebanner) {
+      // Open a patient: click the search box, type the MRN, and expect the patient to come up. The banner is meant to
+      // change here, so instead of the wrong-patient guard we require the MRN (or taught expect) to show, then re-anchor.
+      say(`Step ${i + 1}/${r.steps.length}: opening the patient`);
+      const at = findLabel(screen, st.label, st);
+      if ("error" in at) return fail(at.error);
+      if (d.stopped()) return fail("stopped by you");
+      await d.click(at.x, at.y); await d.sleep(300); await d.type(typed, true);
+      const before = start, want = norm(subst(st.expect, vars) || typed);
+      const tokenIn = (hay: string, w: string) => !!w && new RegExp(`(?:^| )${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?: |$)`).test(hay);
+      let nb = "";
+      // the banner must actually change to the new patient AND show the MRN as a whole token
+      for (let a = 0; a < 2; a++) { await d.sleep(settleMs); screen = await d.read(); nb = banner(screen); if (nb !== before && tokenIn(nb, want)) break; }
+      if (nb === before || !tokenIn(nb, want)) return fail("could not confirm the patient on screen after entering the MRN");
+      start = nb; note(`Opened the patient`); continue;
+    }
+    say(`Step ${i + 1}/${r.steps.length}: ${kind === "search" ? `searching ${st.label}` : `opening ${st.label}`}`);
     let ok = false;
     for (let attempt = 0; attempt < 2 && !ok; attempt++) {
       const at = findLabel(screen, st.label, st);
       if ("error" in at) { if (attempt) return fail(at.error); await d.sleep(settleMs); screen = await d.read(); if (!sameBanner(start, banner(screen))) return fail("patient banner changed"); continue; }
       if (d.stopped()) return fail("stopped by you");
       await d.click(at.x, at.y);
-      if (kind === "search") { await d.sleep(300); await d.type(st.text ?? "", true); }
+      if (kind === "search") { await d.sleep(300); await d.type(typed, true); }
       await d.sleep(settleMs);
       screen = await d.read();
       if (!sameBanner(start, banner(screen))) return fail("patient banner changed");
       const text = norm(screen.map((o) => o.text).join(" "));
-      ok = !st.expect || text.includes(norm(st.expect));
-      log.push(`${kind === "search" ? `Searched ${st.label} for "${st.text}"` : `Clicked ${st.label}`}${ok ? "" : `, did not see "${st.expect}" yet`}`);
+      ok = !st.expect || text.includes(norm(subst(st.expect, vars)));
+      note(`${kind === "search" ? `Searched ${st.label}` : `Clicked ${st.label}`}${ok ? "" : `, did not see "${st.expect}" yet`}`);
     }
     if (!ok) return fail(`after ${kind === "search" ? "searching" : "clicking"} ${st.label}, "${st.expect}" did not appear`);
   }

@@ -27,8 +27,8 @@ export async function readScreen(onlyIfChanged = false): Promise<Obs[] | "UNCHAN
   return excludeRects(parseObs(out), await ownRects());
 }
 
-/** Run a taught route with overlay + takeover. Resolves with what was read. */
-export async function runWithOverlay(r: Route, status: (s: string) => void): Promise<RunResult> {
+/** Run a taught route with overlay + takeover. vars fill {{mrn}} / {{encounter_date}} templates. Resolves with what was read. */
+export async function runWithOverlay(r: Route, status: (s: string) => void, vars: Record<string, string> = {}): Promise<RunResult> {
   const { listen, emit } = await ev();
   let stopped = false;
   const un = await listen<string>("cp-stop", () => { stopped = true; });
@@ -44,7 +44,7 @@ export async function runWithOverlay(r: Route, status: (s: string) => void): Pro
       sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
       stopped: () => stopped,
       status: say,
-    });
+    }, 1500, vars);
   } catch (e) { return { ok: false, log: [String(e)], pages: [], error: String(e) }; }
   finally { un(); await invoke("auto_set", { run: false }).catch(() => {}); await invoke("overlay", { show: false }).catch(() => {}); }
 }
@@ -83,12 +83,17 @@ export function Routes({ routes, setRoutes }: { routes: Route[]; setRoutes: (r: 
   useEffect(() => { if (isTauri()) invoke<[boolean, boolean, boolean]>("auto_status").then(setStatus).catch(() => {}); }, []);
   const r = routes[cur];
   const upd = (p: Partial<Route>) => setRoutes(routes.map((x, i) => (i === cur ? { ...x, ...p, approved: p.approved ?? false } : x)));
-  const addStep = async () => {
+  const addStep = async (openPatient = false) => {
     if (!isTauri()) return setMsg("Works in the installed Mac app.");
     try {
       const o = await readScreen(); if (o === "UNCHANGED") return;
       const at = findLabel(o, label);
       if ("error" in at) return setMsg(at.error);
+      if (openPatient) {
+        // Points at the patient-search box; at run time it types the MRN and waits for that patient to come up.
+        upd({ steps: [...r.steps, { label, x: at.x, y: at.y, expect: expectT || undefined, kind: "search", text: "{{mrn}}", rebanner: true }] });
+        setMsg(`Found "${label}". At run time ChartPilot types the patient's MRN here. Add the next step.`); setLabel(""); setExpect(""); setSearchText(""); return;
+      }
       const kind = searchText.trim() ? "search" as const : "click" as const;
       upd({ steps: [...r.steps, { label, x: at.x, y: at.y, expect: expectT || undefined, kind, text: searchText.trim() || undefined }] });
       setMsg(`Found "${label}". Now ${kind === "search" ? "search it yourself in Epic" : "click it yourself in Epic"}, then add the next step.`); setLabel(""); setExpect(""); setSearchText("");
@@ -97,6 +102,7 @@ export function Routes({ routes, setRoutes }: { routes: Route[]; setRoutes: (r: 
   return <div className="card">
     <h2>Navigation routes</h2>
     <p className="muted small">Teach ChartPilot how to reach a place in Epic by naming the tabs or links to click, in order. It only clicks routes you approve, checks each step, stops if the patient banner changes, and refuses to type or click words like Sign, Order, Accept or Close. A search step types into a box you point to and presses Enter; it will not type action words.
+      To work one patient at a time: add an open-patient step (point at the patient-search box; it types that patient's MRN and waits for the chart to come up), then an encounter-by-date step (it opens the encounter matching the date you enter), then the steps to read labs, notes and imaging. You log in to Epic yourself; ChartPilot never types your password and never stores the MRN or date.
       Run Citrix in a window (not full screen) on your main display, with ChartPilot beside it or on another display.</p>
     {status && <p className="small">{status[2] ? <span className="ok">Accessibility on.</span> : <span className="warn">Accessibility is off: turn on ChartPilot in System Settings &gt; Privacy &amp; Security &gt; Accessibility, then restart.</span>}{" "}
       {status[1] ? <span className="ok">STOP hotkey Cmd+Shift+. ready.</span> : <span className="warn">STOP hotkey could not be registered. Use the STOP button or move the mouse.</span>}</p>}
@@ -106,13 +112,15 @@ export function Routes({ routes, setRoutes }: { routes: Route[]; setRoutes: (r: 
       <button className="pill" onClick={() => { if (name.trim()) { setRoutes([...routes, { name: name.trim(), steps: [], approved: false, scrollPages: 3 }]); setCur(routes.length); setName(""); } }}>Add route</button>
     </div>
     {r && <>
-      <ol className="small">{r.steps.map((s, i) => <li key={i}>{s.kind === "search" ? <>Search <b>{s.label}</b> for <b>{s.text}</b></> : s.kind === "scroll" ? <>Scroll</> : <>Click <b>{s.label}</b></>}{s.expect && <> then expect <b>{s.expect}</b></>} <button className="pill" onClick={() => upd({ steps: r.steps.filter((_, j) => j !== i) })}>remove</button></li>)}</ol>
+      <ol className="small">{r.steps.map((s, i) => <li key={i}>{s.rebanner ? <>Open the patient (type the MRN into <b>{s.label}</b>)</> : s.kind === "row" ? <>Open the encounter matching the date</> : s.kind === "search" ? <>Search <b>{s.label}</b> for <b>{s.text}</b></> : s.kind === "scroll" ? <>Scroll</> : <>Click <b>{s.label}</b></>}{s.expect && <> then expect <b>{s.expect}</b></>} <button className="pill" onClick={() => upd({ steps: r.steps.filter((_, j) => j !== i) })}>remove</button></li>)}</ol>
       <div className="row">
         <input placeholder="text of the tab or link, exactly as on screen" value={label} onChange={(e) => setLabel(e.target.value)} />
         <input placeholder="text that appears after (optional)" value={expectT} onChange={(e) => setExpect(e.target.value)} />
         <input placeholder="type to search in that box (optional)" value={searchText} onChange={(e) => setSearchText(e.target.value)} />
-        <button className="pill" disabled={!label} onClick={addStep}>Find on screen and add</button>
+        <button className="pill" disabled={!label} onClick={() => addStep(false)}>Find on screen and add</button>
+        <button className="pill" disabled={!label} title="Point at the patient-search box; it will type the MRN at run time" onClick={() => addStep(true)}>Add as open-patient (MRN)</button>
         <button className="pill" disabled={!r} onClick={() => upd({ steps: [...r.steps, { label: "scroll", x: 0, y: 0, kind: "scroll", lines: -8 }] })}>Add scroll step</button>
+        <button className="pill" disabled={!r} title="Clicks the encounter row that matches the date you enter per patient" onClick={() => upd({ steps: [...r.steps, { label: "encounter by date", x: 0, y: 0, kind: "row", text: "{{encounter_date}}" }] })}>Add encounter-by-date step</button>
       </div>
       <div className="row">
         <span className="small">Read</span><input style={{ width: 50 }} value={r.scrollPages} onChange={(e) => upd({ scrollPages: Math.max(0, Math.min(10, +e.target.value || 0)) })} /><span className="small">extra pages by scrolling</span>

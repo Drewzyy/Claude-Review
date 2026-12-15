@@ -1,0 +1,37 @@
+import { describe, it, expect } from "vitest";
+import { suggestMap } from "./registry";
+
+const fields = [
+  { variable: "age_at_dx", label: "Age at diagnosis" },
+  { variable: "sex", label: "Sex" },
+  { variable: "ecog", label: "ECOG performance status" },
+  { variable: "mrn", label: "Medical record number" },
+];
+
+describe("suggestMap", () => {
+  it("matches exact normalized names and labels, skips the id column", () => {
+    const m = suggestMap(["MRN", "Sex", "Age at Diagnosis"], fields, {}, "MRN");
+    expect(m["MRN"]).toBeUndefined(); // id column is never mapped
+    expect(m["Sex"]).toBe("sex");
+    expect(m["Age at Diagnosis"]).toBe("age_at_dx");
+  });
+  it("leaves columns the user already mapped untouched and does not reuse a variable", () => {
+    const m = suggestMap(["Sex", "Gender"], fields, { Gender: "sex" }, "ID");
+    expect(m["Gender"]).toBeUndefined(); // already mapped
+    expect(m["Sex"]).toBeUndefined(); // sex already used by Gender
+  });
+  it("does not invent a match when nothing is close", () => {
+    const m = suggestMap(["Hospital billing code"], fields, {}, "ID");
+    expect(m["Hospital billing code"]).toBeUndefined();
+  });
+  it("matches on label token overlap", () => {
+    const m = suggestMap(["Performance status"], fields, {}, "ID");
+    expect(m["Performance status"]).toBe("ecog");
+  });
+  it("does not map a date column to a same-root but different field", () => {
+    const f = [{ variable: "surgery_type", label: "Surgery type" }, { variable: "surgery_date", label: "Surgery date" }];
+    expect(suggestMap(["Surgery date"], f, {}, "ID")["Surgery date"]).toBe("surgery_date");
+    // with only surgery_type present, a single shared token (0.5) must not be proposed
+    expect(suggestMap(["Surgery date"], [f[0]], {}, "ID")["Surgery date"]).toBeUndefined();
+  });
+});

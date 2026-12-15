@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Dictionary } from "./core/redcap";
 import { RuleSet, approve, rollback, isLearned } from "./core/learning";
-import { parseRegistry, findRow, previewChanges, applyChanges, serialize, verifySaved, Registry, Change } from "./core/registry";
+import { parseRegistry, findRow, previewChanges, applyChanges, serialize, verifySaved, suggestMap, Registry, Change } from "./core/registry";
 import { validateValue } from "./core/validate";
 import { Study } from "./core/study";
 import type { ReviewState } from "./Review";
@@ -120,6 +120,15 @@ export function RegistryPage({ dict, reviews, cfg, setCfg, log }: { dict: Dictio
         <div className="row"><span>Match rows by</span><select value={cfg.idCol} onChange={(e) => setCfg({ ...cfg, idCol: e.target.value })}>{reg.headers.map((h) => <option key={h}>{h}</option>)}</select>
           {/mrn|dob|birth/i.test(cfg.idCol) && <label className="warn small"><input type="checkbox" checked={allowId} onChange={() => setAllowId(!allowId)} /> I approve matching on this identifier</label>}</div>
         <h2>Which REDCap field fills each column</h2>
+        <div className="row" style={{ margin: "4px 0" }}>
+          <button className="pill" onClick={() => {
+            const s = suggestMap(reg.headers, dict.fields, cfg.map, cfg.idCol);
+            const n = Object.keys(s).length;
+            setCfg({ ...cfg, map: { ...s, ...cfg.map } }); // never override what you already chose
+            setMsg(n ? `Suggested ${n} match${n === 1 ? "" : "es"}. Check each one before saving.` : "No new matches to suggest. Columns you already mapped were left alone.");
+          }}>Suggest matches</button>
+          <span className="muted small">Proposes a field for each unmapped column by name. Always review before you save.</span>
+        </div>
         <p className="muted small">Only mapped columns are ever written. Existing values are never overwritten.</p>
         <table><tbody>{reg.headers.filter((h) => h !== cfg.idCol).map((h) => <tr key={h}><td>{h}</td><td>
           <select value={cfg.map[h] ?? ""} onChange={(e) => { const map = { ...cfg.map }; if (e.target.value) map[h] = e.target.value; else delete map[h]; setCfg({ ...cfg, map }); }}>

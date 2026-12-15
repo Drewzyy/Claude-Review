@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { findLabel, banner, sameBanner, runRoute, Route, Deps } from "./navigate";
+import { findLabel, banner, sameBanner, runRoute, dateMatches, findRowByText, subst, Route, Deps } from "./navigate";
 import { Obs } from "./extract";
 // screen helper: text at top-left normalized (x, yTop)
 const box = (text: string, x: number, yTop: number, w = 0.06): Obs => ({ text, x, y: 1 - yTop, w, h: 0.02, conf: 1 });
@@ -69,5 +69,58 @@ describe("runRoute", () => {
     const f2 = fake([[...BANNER, box("Search", 0.5, 0.1)]]);
     const res2 = await runRoute(bad, f2.d, 0);
     expect(res2.ok).toBe(false); expect(f2.typed).toEqual([]);
+  });
+});
+
+describe("open patient by MRN, encounter by date", () => {
+  it("subst fills templates", () => {
+    expect(subst("{{mrn}}", { mrn: "E1234567" })).toBe("E1234567");
+    expect(subst("{{missing}}", {})).toBe("");
+  });
+  it("dateMatches tolerates formats and respects day/month order", () => {
+    expect(dateMatches("Office Visit 03/15/2024", "2024-03-15")).toBe(true);
+    expect(dateMatches("Visit 3/15/24", "2024-03-15")).toBe(true);
+    expect(dateMatches("Visit 03/16/2024", "2024-03-15")).toBe(false);
+    expect(dateMatches("Visit 02/01/2024", "2024-01-02")).toBe(false); // Feb 1 is not Jan 2
+    expect(dateMatches("Visit 01/02/2024", "2024-01-02")).toBe(true);
+  });
+  it("findRowByText with the UI step shape (0,0): flags same-date ambiguity and never clicks the banner", () => {
+    const banner2 = box("Doe MRN 000 seen 03/15/2024", 0.05, 0.05, 0.4); // date echoed in the top strip
+    const rows = [banner2, box("03/15/2024 Office Visit", 0.1, 0.5, 0.3), box("03/15/2024 Telehealth", 0.1, 0.6, 0.3)];
+    const amb = findRowByText(rows, "2024-03-15", true, { x: 0, y: 0 });
+    expect("error" in amb && amb.error).toMatch(/more than once/);
+    const one = findRowByText([banner2, box("03/15/2024 Office Visit", 0.1, 0.5, 0.3)], "2024-03-15", true, { x: 0, y: 0 });
+    expect("error" in one).toBe(false);
+    if (!("error" in one)) expect(one.y).toBeCloseTo(0.5); // the row, not the banner at 0.05
+  });
+
+  it("re-anchors on the MRN step, then reads the opened patient without a false banner-change", async () => {
+    // home screen -> after typing MRN the banner becomes the patient -> encounter list -> encounter open
+    const home = [box("Epic Hyperspace", 0.05, 0.05), box("Patient Search", 0.3, 0.3)];
+    const pt = [box("Doe, Test", 0.05, 0.05), box("MRN E1234567", 0.3, 0.05)];
+    const encList = [...pt, box("03/15/2024 Office Visit", 0.1, 0.5, 0.3)];
+    const chart = [...pt, box("Encounter 03/15/2024", 0.1, 0.4, 0.3), box("Labs", 0.2, 0.5)];
+    const r: Route = { name: "Open", approved: true, scrollPages: 0, steps: [
+      { label: "Patient Search", x: 0.33, y: 0.3, kind: "search", text: "{{mrn}}", rebanner: true, expect: "{{mrn}}" },
+      { label: "encounter", x: 0.1, y: 0.5, kind: "row", text: "{{encounter_date}}", expect: "Labs" },
+    ] };
+    const f = fake([home, pt, encList, chart, chart]);
+    const res = await runRoute(r, f.d, 0, { mrn: "E1234567", encounter_date: "2024-03-15" });
+    expect(res.ok).toBe(true);
+    expect(f.typed).toEqual(["E1234567"]);
+    // the MRN and date never appear in the log
+    expect(res.log.join("\n")).not.toMatch(/E1234567|2024-03-15/);
+    expect(res.log.join("\n")).toMatch(/Opened the patient/);
+  });
+
+  it("fails clearly when the MRN does not show in the banner", async () => {
+    const home = [box("Epic", 0.05, 0.05), box("Search", 0.3, 0.3)];
+    const wrong = [box("Epic", 0.05, 0.05), box("No results", 0.3, 0.05)];
+    const r: Route = { name: "Open", approved: true, scrollPages: 0, steps: [
+      { label: "Search", x: 0.33, y: 0.3, kind: "search", text: "{{mrn}}", rebanner: true },
+    ] };
+    const res = await runRoute(r, fake([home, wrong, wrong]).d, 0, { mrn: "E9999999" });
+    expect(res.ok).toBe(false); expect(res.error).toMatch(/confirm the patient/);
+    expect(res.error).not.toMatch(/E9999999/);
   });
 });

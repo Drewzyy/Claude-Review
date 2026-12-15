@@ -1,6 +1,40 @@
 // Registry spreadsheet engine (CSV/TSV). Pure: produces a change preview; writing + backup happens in the app layer.
 import { parseCsv } from "./csv";
 
+// ---- column -> REDCap variable suggestions ----
+const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+const toks = (s: string) => new Set(s.toLowerCase().match(/[a-z0-9]+/g) ?? []);
+const STOP = new Set(["the", "of", "a", "an", "and", "or", "value", "patient", "pt", "number", "no", "id"]);
+function overlap(a: Set<string>, b: Set<string>): number {
+  const A = [...a].filter((t) => !STOP.has(t)), B = new Set([...b].filter((t) => !STOP.has(t)));
+  if (!A.length || !B.size) return 0;
+  const inter = A.filter((t) => B.has(t)).length;
+  return inter / Math.max(A.length, B.size);
+}
+/**
+ * Propose a column -> REDCap variable for each unmapped registry column, deterministically:
+ * exact normalized name/label match wins; otherwise the best token overlap above `min`.
+ * Never proposes a variable already used by an existing mapping. The user confirms every row.
+ */
+export function suggestMap(headers: string[], fields: { variable: string; label: string }[], existing: Record<string, string>, idCol: string, min = 0.6): Record<string, string> {
+  const used = new Set(Object.values(existing));
+  const out: Record<string, string> = {};
+  for (const h of headers) {
+    if (h === idCol || existing[h]) continue; // skip the id column and columns the user already mapped
+    const hn = normName(h), ht = toks(h);
+    let best: { v: string; score: number } | null = null;
+    for (const f of fields) {
+      if (used.has(f.variable) || Object.values(out).includes(f.variable)) continue;
+      let score = 0;
+      if (normName(f.variable) === hn || (f.label && normName(f.label) === hn)) score = 1;
+      else score = Math.max(overlap(ht, toks(f.variable)), f.label ? overlap(ht, toks(f.label)) : 0);
+      if (score >= min && (!best || score > best.score)) best = { v: f.variable, score };
+    }
+    if (best) out[h] = best.v;
+  }
+  return out;
+}
+
 export interface Registry { headers: string[]; rows: string[][]; delimiter: "," | "\t" }
 export function parseRegistry(text: string, delimiter: "," | "\t" = text.split("\n")[0].includes("\t") ? "\t" : ","): Registry {
   const rows = delimiter === "," ? parseCsv(text) : text.replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split("\t"));

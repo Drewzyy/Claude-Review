@@ -19,6 +19,7 @@ import { parsePasted, mergeForm } from "./core/pasteform";
 import UpdateButton from "./Update";
 import { Training, Activity, RegistryPage, Obsidian, RegCfg } from "./Pages";
 import { Route } from "./core/navigate";
+import { Onboarding, Step as OnbStep } from "./Onboarding";
 import { Routes } from "./Auto";
 import { RuleSet, empty as emptyRules, propose, record } from "./core/learning";
 
@@ -123,7 +124,22 @@ export default function App() {
   const setR = (f: (r: ReviewState) => ReviewState) => setV((x) => ({ ...x, reviews: { ...x.reviews, [x.current]: { ...f(x.reviews[x.current]), updated: new Date().toISOString() } } }));
   const studyFor = (p: Project) => p.chartpilotStudy || p.shortId || p.name;
   const linkStudy = (p: Project, n: string) => setT((t) => ({ ...t, projects: t.projects.map((q) => q.id === p.id ? { ...q, chartpilotStudy: n } : q) }));
-  const openChartReview = (p: Project) => { const n = studyFor(p); ensureStudy(n); if (!p.chartpilotStudy) linkStudy(p, n); setPage("Chart Review"); };
+  const openChartReview = (p: Project, t: ReviewTab = "Reviews") => { const n = studyFor(p); ensureStudy(n); if (!p.chartpilotStudy) linkStudy(p, n); setTab(t); setPage("Chart Review"); };
+  // Live onboarding checklist for one project, read straight from saved data.
+  const onboardingSteps = (p: Project): OnbStep[] => {
+    const st = p.chartpilotStudy ? v.studies[p.chartpilotStudy] : undefined;
+    const reg = st?.registry, routes = st?.routes ?? [];
+    const trained = p.chartpilotStudy ? Object.entries(v.reviews).filter(([k, r]) => k.startsWith(p.chartpilotStudy + "/") && Object.values(r.entries).filter((e) => e.state).length >= 3).length : 0;
+    return [
+      { label: "IRB approved", done: p.irb === "Approved", hint: "Set it on this card, or type it in an update. You cannot collect data until IRB is approved." },
+      { label: "DUA executed", done: p.dua === "Executed" || p.dua === "N/A", hint: "Set the DUA status on this card once the data use agreement is signed." },
+      { label: "Load the REDCap data dictionary", done: !!st?.dict?.fields.length, hint: "Drop the data dictionary (or a REDCap form page) in Files and emails above.", go: { text: "Open chart review", onClick: () => openChartReview(p, "REDCap form") } },
+      { label: "Load your registry spreadsheet", done: !!reg?.path, hint: "Point ChartPilot at the xlsx or CSV you keep patients in.", go: { text: "Open registry", onClick: () => openChartReview(p, "Registry") } },
+      { label: "Map registry columns to REDCap fields", done: !!reg && Object.keys(reg.map).length > 0, hint: "Use Suggest matches, then check each row.", go: { text: "Open registry", onClick: () => openChartReview(p, "Registry") } },
+      { label: "Teach and approve one Epic route", done: routes.some((r) => r.approved), hint: "In Training, name the tabs to click to reach labs, notes, imaging. Approve it to run.", go: { text: "Open training", onClick: () => { openChartReview(p); setPage("Training"); } } },
+      { label: "Train on 10 practice charts", done: trained >= 10, hint: `${trained} of 10 so far. In Review, show ChartPilot where you find each field.`, go: { text: "Open chart review", onClick: () => openChartReview(p, "Reviews") } },
+    ];
+  };
   const intake = (p: Project, items: IntakeItem[]) => {
     const docs: ProjectDoc[] = items.filter((i) => i.doc.text && !["dictionary", "redcap_form"].includes(i.doc.kind))
       .map((i) => ({ id: i.doc.id || uid(), name: i.doc.name, kind: i.doc.kind, text: i.doc.text.slice(0, 500000), added: i.doc.added || new Date().toISOString(), reviewed: i.doc.kind === "registry" }));
@@ -142,6 +158,7 @@ export default function App() {
   const hooks: TrackerHooks = {
     onApplied: (p, applied) => { const c = v.conn; if (c?.notifyUpdates && c.discordUrl && applied.length) sendDiscord(c.discordUrl, projectUpdatedMessage(p, applied)).then((res) => { if (!res.ok) setToast(`Discord: ${res.error}`); }); },
     extra: (p) => <>
+      <Onboarding steps={onboardingSteps(p)} />
       <div className="card"><h3>Files and emails</h3>
         <p className="muted small">Drop anything about this project: emails (.eml or pasted), PDFs, Word files, the REDCap data dictionary, REDCap pages, the registry spreadsheet. New items show up at the top; click Read them to update the project.</p>
         <Intake onItems={(items) => intake(p, items)} />
@@ -183,7 +200,7 @@ export default function App() {
           <div className="row">{(["Reviews", "REDCap form", "Registry", "Autopilot"] as ReviewTab[]).map((t) => <button key={t} className={t === tab ? "pill on" : "pill"} onClick={() => setTab(t)}>{t}</button>)}</div>
           {!v.active ? <div className="card">Pick or create a study at the top, or open a project and click Open chart review. <button className="primary" onClick={newStudy}>New study</button></div> : <>
             {tab === "Reviews" && (r ? <><button className="pill" onClick={() => setV((x) => ({ ...x, current: "" }))}>All reviews</button>
-              <Review dict={dict} study={cfg?.rules ?? exampleStudy} setStudy={(rules) => setCfg((c) => ({ ...c, rules }))} r={r} setR={setR} rules={rules} learn={learn} log={log} routes={cfg?.routes ?? []} /></>
+              <Review key={v.current} dict={dict} study={cfg?.rules ?? exampleStudy} setStudy={(rules) => setCfg((c) => ({ ...c, rules }))} r={r} setR={setR} rules={rules} learn={learn} log={log} routes={cfg?.routes ?? []} /></>
               : <Reviews v={v} setV={setV} dict={dict} />)}
             {tab === "REDCap form" && <RedcapConfig dict={dict} setDict={(d) => setCfg((c) => ({ ...c, dict: d }))} />}
             {tab === "Registry" && <RegistryPage key={v.active} dict={dict} reviews={studyReviews} cfg={cfg?.registry ?? { path: "", idCol: "", map: {} }} setCfg={(registry) => setCfg((c) => ({ ...c, registry }))} log={log} />}

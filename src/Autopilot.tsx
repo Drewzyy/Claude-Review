@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { bridgeInfo, bridgeTake, bridgeSetPlan, bridgeClearPlan } from "./core/bridge";
 import type { ReviewState } from "./Review";
 
@@ -21,13 +23,18 @@ export function useBridgeInbox(handle: (m: InboxMsg) => void) {
 
 export function Pairing() {
   const [info, setInfo] = useState<{ port: number; token: string; running: boolean } | null>(null), [msg, setMsg] = useState("");
+  const [dir, setDir] = useState("");
   useEffect(() => { bridgeInfo().then(setInfo).catch(() => setInfo(null)); }, []);
+  useEffect(() => { if ("__TAURI_INTERNALS__" in window) invoke<string>("ext_dir").then(setDir).catch(() => {}); }, []);
   return <div className="card"><h3>Chrome extension connection</h3>
     {!info?.running ? <div className="muted small">The connection only runs in the installed Mac app.</div> : <>
       <div className="small">Pairing code: <span className="mono">{info.token}</span></div>
       <div className="row"><button className="primary" onClick={async () => { try { await navigator.clipboard.writeText(info.token); setMsg("Copied. In Chrome, click the ChartPilot extension, paste it in Pairing code, click Save."); } catch { setMsg("Select the code above and press Cmd+C."); } }}>Copy pairing code</button>
         <span className="muted small">The code changes each time ChartPilot opens, so pair again after a restart.</span></div>
       {msg && <div className="ok small">{msg}</div>}</>}
+    {dir && <div className="small" style={{ marginTop: 8 }}>Extension folder: <span className="mono">{dir}</span>
+      <div className="muted">Load the extension in Chrome from this folder once (chrome://extensions, Developer mode, Load unpacked). After that, app updates refresh it for you.</div>
+      <div className="row"><button onClick={() => revealItemInDir(dir).catch(() => setMsg("Could not open the folder. Open it from the path above."))}>Open folder</button></div></div>}
   </div>;
 }
 

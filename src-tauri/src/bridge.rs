@@ -82,7 +82,7 @@ fn is_json_object(s: &str) -> bool {
 /// Pure routing: returns (status, json body). Does not do token/origin/size checks.
 pub fn route(method: &str, path: &str, body: &str) -> (u16, String) {
     match (method, path) {
-        ("GET", "/ping") => (200, r#"{"ok":true,"app":"ChartPilot"}"#.into()),
+        ("GET", "/ping") => (200, format!(r#"{{"ok":true,"app":"ChartPilot","version":"{}"}}"#, env!("CARGO_PKG_VERSION"))),
         ("POST", "/inbox") => {
             if !is_json_object(body) { return (400, r#"{"ok":false,"error":"body must be a JSON object"}"#.into()); }
             push_inbox(body.to_string());
@@ -258,6 +258,7 @@ mod tests {
         assert!(!token_ok(&req("GET /ping HTTP/1.1\nHost: a"), "good"));
         // /ping is an unauthenticated identity probe; everything else still needs the token.
         assert!(text(respond(&req("GET /ping HTTP/1.1\nHost: a"), "", "good")).contains("ChartPilot"));
+        assert!(text(respond(&req("GET /ping HTTP/1.1\nHost: a"), "", "good")).contains(env!("CARGO_PKG_VERSION")));
         assert!(text(respond(&req("GET /plan HTTP/1.1\nHost: a"), "", "good")).starts_with("HTTP/1.1 401"));
         assert!(text(respond(&r, "", "good")).starts_with("HTTP/1.1 200"));
     }
