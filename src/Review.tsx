@@ -9,7 +9,7 @@ import { Dictionary, RedcapField } from "./core/redcap";
 import { visibility } from "./core/branching";
 import { validateValue } from "./core/validate";
 import { crossCheck } from "./core/crossfield";
-import { Study, FieldState, resolveAbsence } from "./core/study";
+import { Study, FieldState, resolveAbsence, pretty } from "./core/study";
 import { parseStamp, windowFrom } from "./core/time";
 import { reconcile, TxEvent, EventKind } from "./core/transfusion";
 import example from "../studies/default.json";
@@ -103,7 +103,13 @@ export default function Review({ dict, study, setStudy, r, setR, rules, learn, l
   const strat = study.fields.find((s) => s.variable === sel);
   const selField = dict.fields.find((f) => f.variable === sel);
   const learned = ranked(rules, sel).filter((x) => x.approved);
-  const termsFor = (f: RedcapField) => { const st = study.fields.find((s) => s.variable === f.variable); return st?.terms.length ? st.terms : [...labelTerms(f.label), ...ranked(rules, f.variable).flatMap((x) => x.terms)]; };
+  const termsFor = (f: RedcapField) => {
+    const st = study.fields.find((s) => s.variable === f.variable);
+    if (st?.terms.length) return st.terms;
+    const t = [...labelTerms(f.label), ...ranked(rules, f.variable).flatMap((x) => x.terms)];
+    // No label or learned terms yet: fall back to the words in the variable name (surgery_date -> surgery, date).
+    return t.length ? t : labelTerms(pretty(f.variable));
+  };
   const candFor = (f: RedcapField) => findCandidates(lines, f, { variable: f.variable, primary: [], secondary: [], terms: termsFor(f), exclude: study.fields.find((s) => s.variable === f.variable)?.exclude }, f.variable === sel ? extra.split(",").map((t) => t.trim()) : []);
   const cands = selField ? candFor(selField) : [];
   const okRoutes = routes.filter((x) => x.approved);
@@ -242,15 +248,15 @@ function FieldRow({ f, x, on, pick, upd, study, hits }: { f: RedcapField; x: Ent
   };
   return <div className={`field ${on ? "on" : ""} ${x.state}`} onClick={pick}>
     <div className="row" style={{ margin: 0 }}>
-      <span className="mono">{f.variable}{f.required && <span className="req"> *</span>}</span>
-      <span className="muted small" style={{ flex: 1 }}>{f.label}</span>
+      <span className="fname" title={f.variable}>{f.label || pretty(f.variable)}{f.required && <span className="req"> *</span>}</span>
+      <span className="muted small mono" style={{ flex: 1 }}>{f.label ? pretty(f.variable) : ""}</span>
       {hits > 0 && !x.state && <span className="badge">{hits} found</span>}
       {STATES.map((s) => <button key={s} className={`pill ${x.state === s ? "on" : ""}`} onClick={() => setState(s)}>{s.replace("_", " ").toLowerCase()}</button>)}
     </div>
-    <div className="row" style={{ margin: "6px 0 0" }}>
+    <div className="row meta" style={{ margin: "6px 0 0" }}>
       {f.choices.length && f.type !== "checkbox"
-        ? <select value={x.value} onChange={(ev) => upd({ value: ev.target.value, state: x.state || "POPULATED" })}><option value="" />{f.choices.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}</select>
-        : <input placeholder={f.type === "checkbox" ? `codes: ${f.choices.map((c) => `${c.code}=${c.label}`).join(", ")}` : f.validation || "value"} value={x.value} onChange={(ev) => upd({ value: ev.target.value, state: x.state || "POPULATED" })} />}
+        ? <select className="val" value={x.value} onChange={(ev) => upd({ value: ev.target.value, state: x.state || "POPULATED" })}><option value="" />{f.choices.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}</select>
+        : <input className="val" placeholder={f.type === "checkbox" ? `codes: ${f.choices.map((c) => `${c.code}=${c.label}`).join(", ")}` : f.validation || "value"} value={x.value} onChange={(ev) => upd({ value: ev.target.value, state: x.state || "POPULATED" })} />}
       <input placeholder="source (e.g. MAR)" value={x.source} onChange={(ev) => upd({ source: ev.target.value })} />
       <input placeholder="source time" value={x.time} onChange={(ev) => upd({ time: ev.target.value })} />
       <input placeholder="locations searched, comma sep" value={x.searched} onChange={(ev) => upd({ searched: ev.target.value })} />

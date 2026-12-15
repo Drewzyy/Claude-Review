@@ -11,7 +11,8 @@ h1{font-size:18px;font-weight:600;margin:0 0 16px}h2{font-size:14px;margin:0 0 8
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
 .stat,.card{background:var(--s1);border:1px solid var(--b);border-radius:8px;padding:12px 14px}.card{margin-bottom:14px}
 .k{color:var(--m);font-size:11px}.v{font-size:16px;margin-top:2px}
-button.primary{background:var(--a);color:#0b0d12;border:0;border-radius:6px;padding:6px 12px;font-weight:600;cursor:pointer}button:disabled{opacity:.4;cursor:default}
+button{background:var(--s2);color:var(--t);border:1px solid var(--b);border-radius:6px;padding:5px 11px;font:inherit;cursor:pointer}button:hover:not(:disabled){border-color:var(--a)}
+button.primary{background:var(--a);color:#0b0d12;border:0;border-radius:6px;padding:6px 12px;font-weight:600;cursor:pointer}button.primary:hover:not(:disabled){filter:brightness(1.07)}button:disabled{opacity:.4;cursor:default}
 .step{display:flex;gap:10px;background:var(--s1);border:1px solid var(--b);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
 .err{color:#ff6b6b}.warn{color:var(--o);font-size:12px}.req{color:var(--o)}
 .row{display:flex;gap:12px;align-items:center;margin-bottom:10px}
@@ -53,3 +54,10 @@ html.clear,html.clear body,html.clear #root{background:transparent!important}
 .tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}.tf{display:flex;flex-direction:column;font-size:11px;color:var(--m);gap:2px}
 .tlog{padding:4px 0;border-bottom:1px solid var(--b)}.drop{border:2px dashed var(--b);border-radius:12px;padding:18px;text-align:center;color:var(--m);display:flex;flex-direction:column;gap:8px}.drop.over{border-color:var(--a);color:var(--t)}
 .tcols>*{min-width:0}.tadd input[type=date]{flex:0 0 120px}
+.fname{font-weight:600;font-size:13px}.field .row.meta .val{flex:2 1 160px}.field .row.meta input,.field .row.meta select{flex:1 1 110px;min-width:90px}
+.nav.guide{color:var(--a);margin-top:4px}.nav.guide:hover{background:var(--s2)}
+.tour-scrim{position:fixed;inset:0;background:rgba(10,11,14,.5);z-index:1000}
+.tour-ring{position:fixed;border:2px solid var(--a);border-radius:8px;box-shadow:0 0 14px rgba(122,162,255,.6);pointer-events:none;transition:all .18s ease;z-index:1001}
+.tour-on{position:relative;z-index:1002;border-radius:6px}
+.tour-card{position:fixed;background:var(--s1);border:1px solid var(--b);border-radius:12px;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.5);z-index:1003}
+.tour-card h3{font-size:15px}.tour-count{color:var(--a);font-size:11px;font-weight:600;letter-spacing:.03em}

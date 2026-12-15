@@ -1,4 +1,9 @@
 // Study configuration is data, not code. See studies/example.json.
+
+// A REDCap variable is a machine name like surgery_date. Show it to people with the
+// underscores as spaces. The real variable is never changed, only how it reads on screen.
+export const pretty = (variable: string) => variable.replace(/_/g, " ").trim();
+
 export interface FieldStrategy {
   variable: string;
   primary: string[]; secondary: string[];

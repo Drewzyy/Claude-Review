@@ -20,6 +20,7 @@ import UpdateButton from "./Update";
 import { Training, Activity, RegistryPage, Obsidian, RegCfg } from "./Pages";
 import { Route } from "./core/navigate";
 import { Onboarding, Step as OnbStep } from "./Onboarding";
+import { Tour, TourStep } from "./Tour";
 import { Routes } from "./Auto";
 import { RuleSet, empty as emptyRules, propose, record } from "./core/learning";
 
@@ -36,6 +37,19 @@ const NAV = ["Projects", "Chart Review", "Training", "Settings"] as const;
 type Page = (typeof NAV)[number];
 type ReviewTab = "Reviews" | "REDCap form" | "Registry" | "Autopilot";
 
+// The first-open walkthrough. Points at real buttons and explains the whole loop in order.
+const TOUR: TourStep[] = [
+  { page: "Projects", title: "Welcome to ChartPilot", text: "ChartPilot helps you run your chart abstraction without sending anything to the cloud. Everything stays on this Mac, encrypted. This quick tour shows where each piece lives. Press Next, or Skip any time." },
+  { page: "Projects", target: "nav-Projects", title: "Projects: your tracker", text: "Every study and where it stands lives here, from DUA execution to who to email next to data collection. Status and timelines in one list." },
+  { page: "Settings", target: "nav-Settings", title: "Settings: set up once", text: "One-time setup per Mac. Turn on Screen Recording and Accessibility for ChartPilot, and install the Chrome extension from the folder shown in Autopilot. The checklist here walks you through it." },
+  { page: "Chart Review", target: "study-select", title: "Create a study", text: "Collecting data happens in Chart Review. Start by creating a study with this menu at the top. A study holds your REDCap fields, your registry, and the routes you teach." },
+  { page: "Chart Review", tab: "REDCap form", target: "tab-REDCap form", title: "Tell it your REDCap fields", text: "Open a REDCap form in Chrome and click the extension's Read this form, or drop the data dictionary into the project. ChartPilot reads the field names, types and labels for you. No typing them by hand." },
+  { page: "Chart Review", tab: "Registry", target: "tab-Registry", title: "Load your registry", text: "Point ChartPilot at the xlsx or CSV you already keep patients in. It auto-detects the id, MRN and encounter-date columns and proposes a REDCap field for each column. Check them, then nothing is written until you preview and save." },
+  { page: "Chart Review", tab: "Reviews", target: "tab-Reviews", title: "Work one patient at a time", text: "Here ChartPilot reads the chart text and suggests a value for each field. You confirm each one. Fill best matches fills the obvious ones at once, marked unverified for you to check. Nothing reaches REDCap until you review it." },
+  { page: "Chart Review", tab: "Autopilot", target: "tab-Autopilot", title: "Teach it once, then it reads Epic", text: "Teach one route through a chart by pointing at the tabs you click in Epic, using Practice capture. After that ChartPilot retraces your path and reads the screen for you. It never clicks Save, and Cmd+Shift+period stops it instantly." },
+  { page: "Chart Review", title: "That is the whole loop", text: "Fields in, registry in, review per patient, teach a route, then let it read. Each project also has its own checklist that ticks itself as you go. Replay this tour any time with Guide in the sidebar." },
+];
+
 export default function App() {
   const [page, setPage] = useState<Page>("Projects");
   const [tab, setTab] = useState<ReviewTab>("Reviews");
@@ -44,14 +58,18 @@ export default function App() {
   const [loadErr, setLoadErr] = useState(""), [saveErr, setSaveErr] = useState(""), [toast, setToast] = useState("");
   const [addingStudy, setAddingStudy] = useState(false), [studyName, setStudyName] = useState("");
   const [report, setReport] = useState<FillReport | null>(null);
+  const [tour, setTour] = useState(false);
   useEffect(() => { (async () => {
     try {
       const k = await deviceKey(), stored = await loadSealed();
       if (stored) { try { setV(migrate(await open<any>(k, stored))); }
         catch { localStorage.setItem(VKEY + ".unreadable", JSON.stringify(stored)); setLoadErr("Older saved data could not be opened and was set aside. Starting fresh."); } }
       setKey(k);
+      if (!localStorage.getItem("cp.tourDone")) setTour(true); // first open on this Mac: offer the walkthrough
     } catch (e) { setLoadErr(`Secure storage unavailable: ${(e as Error).message}. Nothing will be saved.`); }
   })(); }, []);
+  const closeTour = () => { localStorage.setItem("cp.tourDone", "1"); setTour(false); };
+  const onTourStep = (s: TourStep) => { setPage(s.page as Page); if (s.tab) setTab(s.tab as ReviewTab); };
   const vRef = useRef(v); vRef.current = v; // always-fresh vault for stable callbacks/intervals
   useEffect(() => {
     if (!key) return;
@@ -176,13 +194,14 @@ export default function App() {
     <div className="app">
       <aside>
         <div className="brand">ChartPilot <span className="ver">{__APP_VERSION__}</span> <UpdateButton /></div>
-        {NAV.map((n) => <button key={n} className={n === page ? "nav on" : "nav"} onClick={() => setPage(n)}>{n}</button>)}
+        {NAV.map((n) => <button key={n} data-tour={"nav-" + n} className={n === page ? "nav on" : "nav"} onClick={() => setPage(n)}>{n}</button>)}
+        <button className="nav guide" onClick={() => setTour(true)}>Guide</button>
         <div className="local"><span className="dot" /> Runs on this Mac. Saved encrypted.{v.conn?.discordUrl ? " Discord gets project names and dates only." : ""}</div>
       </aside>
       <main>
         {page === "Chart Review" && <div className="topbar">
           <span className="muted small">Study</span>
-          <select value={v.active} onChange={(e) => e.target.value === "+" ? newStudy() : setV((x) => ({ ...x, active: e.target.value, current: "" }))}>
+          <select data-tour="study-select" value={v.active} onChange={(e) => e.target.value === "+" ? newStudy() : setV((x) => ({ ...x, active: e.target.value, current: "" }))}>
             {!v.active && <option value="">None yet</option>}
             {Object.keys(v.studies).map((n) => <option key={n}>{n}</option>)}
             <option value="+">+ New study</option>
@@ -199,7 +218,7 @@ export default function App() {
           <TrackerPage t={v.tracker ?? emptyTracker()} setT={setT} studies={Object.keys(v.studies)} hooks={hooks} /></>}
         {page === "Chart Review" && <>
           <h1>Chart Review</h1>
-          <div className="row">{(["Reviews", "REDCap form", "Registry", "Autopilot"] as ReviewTab[]).map((t) => <button key={t} className={t === tab ? "pill on" : "pill"} onClick={() => setTab(t)}>{t}</button>)}</div>
+          <div className="row">{(["Reviews", "REDCap form", "Registry", "Autopilot"] as ReviewTab[]).map((t) => <button key={t} data-tour={"tab-" + t} className={t === tab ? "pill on" : "pill"} onClick={() => setTab(t)}>{t}</button>)}</div>
           {!v.active ? <div className="card">Pick or create a study at the top, or open a project and click Open chart review. <button className="primary" onClick={newStudy}>New study</button></div> : <>
             {tab === "Reviews" && (r ? <><button className="pill" onClick={() => setV((x) => ({ ...x, current: "" }))}>All reviews</button>
               <Review key={v.current} dict={dict} study={cfg?.rules ?? exampleStudy} setStudy={(rules) => setCfg((c) => ({ ...c, rules }))} r={r} setR={setR} rules={rules} learn={learn} log={log} routes={cfg?.routes ?? []} registry={cfg?.registry} /></>
@@ -222,6 +241,7 @@ export default function App() {
           <Activity items={v.activity ?? []} />
         </>}
       </main>
+      {tour && <Tour steps={TOUR} onNavigate={onTourStep} onClose={closeTour} />}
     </div>
   );
 }

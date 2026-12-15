@@ -3,7 +3,7 @@ import { Dictionary } from "./core/redcap";
 import { RuleSet, approve, rollback, isLearned } from "./core/learning";
 import { parseRegistry, findRow, previewChanges, applyChanges, serialize, verifySaved, suggestMap, guessColumns, Registry, Change } from "./core/registry";
 import { validateValue } from "./core/validate";
-import { Study } from "./core/study";
+import { Study, pretty } from "./core/study";
 import type { ReviewState } from "./Review";
 
 const tauri = () => "__TAURI_INTERNALS__" in window;
@@ -144,7 +144,7 @@ export function RegistryPage({ dict, reviews, cfg, setCfg, log }: { dict: Dictio
         <p className="muted small">Only mapped columns are ever written. Existing values are never overwritten.</p>
         <table><tbody>{reg.headers.filter((h) => h !== cfg.idCol).map((h) => <tr key={h}><td>{h}</td><td>
           <select value={cfg.map[h] ?? ""} onChange={(e) => { const map = { ...cfg.map }; if (e.target.value) map[h] = e.target.value; else delete map[h]; setCfg({ ...cfg, map }); }}>
-            <option value="">(do not write)</option>{dict.fields.map((f) => <option key={f.variable} value={f.variable}>{f.variable}</option>)}</select></td></tr>)}</tbody></table>
+            <option value="">(do not write)</option>{dict.fields.map((f) => <option key={f.variable} value={f.variable}>{f.label ? `${pretty(f.variable)}: ${f.label}` : pretty(f.variable)}</option>)}</select></td></tr>)}</tbody></table>
       </div>
       <div className="card row">
         <select value={rid} onChange={(e) => setRid(e.target.value)}><option value="">Pick a review</option>{reviews.map((r) => <option key={r.id}>{r.id}</option>)}</select>
