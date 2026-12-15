@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { suggestMap, patientVars, parseRegistry, guessColumns } from "./registry";
+import { suggestMap, patientVars, parseRegistry, guessColumns, headerRow } from "./registry";
 
 const fields = [
   { variable: "age_at_dx", label: "Age at diagnosis" },
@@ -7,6 +7,23 @@ const fields = [
   { variable: "ecog", label: "ECOG performance status" },
   { variable: "mrn", label: "Medical record number" },
 ];
+
+describe("header row detection", () => {
+  it("returns 0 when the first row is already the header", () => {
+    expect(headerRow([["record_id", "mrn", "age"], ["S1", "123", "40"]])).toBe(0);
+  });
+  it("skips a title banner and finds the real header row", () => {
+    // Shaped like a real registry export: a few banner lines, then the header, then patients.
+    const text = ["Trauma Registry Export", "", "Generated 2026", "", "",
+      "record_id,mrn,arr_date,iss",
+      "S1,1001,2026-01-02,25",
+      "S2,1002,2026-01-03,16"].join("\n");
+    const r = parseRegistry(text);
+    expect(r.headers).toEqual(["record_id", "mrn", "arr_date", "iss"]);
+    expect(r.rows.length).toBe(2);
+    expect(r.rows[0]).toEqual(["S1", "1001", "2026-01-02", "25"]);
+  });
+});
 
 describe("suggestMap", () => {
   it("matches exact normalized names and labels, skips the id column", () => {

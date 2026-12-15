@@ -54,13 +54,26 @@ export function suggestMap(headers: string[], fields: { variable: string; label:
 }
 
 export interface Registry { headers: string[]; rows: string[][]; delimiter: "," | "\t" }
+/** Many real registries put a title banner above the column headers (the JN Blood Tx sheet
+ *  starts the headers on row 9). Pick the header row as the first row, within the first 25,
+ *  that has the most non-empty cells. A normal file whose first row is already the header
+ *  returns 0, so nothing changes for the common case. */
+export function headerRow(rows: string[][]): number {
+  let best = 0, bestCount = -1;
+  for (let i = 0; i < Math.min(rows.length, 25); i++) {
+    const count = rows[i].filter((c) => (c ?? "").trim() !== "").length;
+    if (count > bestCount) { bestCount = count; best = i; }
+  }
+  return best;
+}
 export function parseRegistry(text: string, delimiter: "," | "\t" = text.split("\n")[0].includes("\t") ? "\t" : ","): Registry {
   const rows = delimiter === "," ? parseCsv(text) : text.replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split("\t"));
   if (!rows.length) throw new Error("Empty registry");
-  const headers = rows[0].map((h) => h.trim());
+  const start = headerRow(rows);
+  const headers = rows[start].map((h) => h.trim());
   const dup = headers.find((h, i) => h && headers.indexOf(h) !== i);
   if (dup) throw new Error(`Duplicate column: ${dup}`);
-  return { headers, rows: rows.slice(1), delimiter };
+  return { headers, rows: rows.slice(start + 1), delimiter };
 }
 
 /** Find the row by a stable study ID column. MRN/DOB matching is refused unless explicitly allowed. */
