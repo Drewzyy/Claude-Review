@@ -93,6 +93,7 @@ export default function App() {
       setV((x) => { const c = x.studies[x.active]; return c ? { ...x, studies: { ...x.studies, [x.active]: { ...c, dict: mergeForm(c.dict, add) } } } : x; });
       setToast(`Added ${add.fields.length} field(s) to ${cur.active}.`); return;
     }
+    if (m.kind === "practice") { setPage("Training"); setToast("Practice run: pick a route under Navigation routes, then use Practice capture to teach it by pointing in Epic."); return; }
     if (m.kind === "email" || m.kind === "page") {
       const projects = (cur.tracker ?? emptyTracker()).projects;
       const mail = { id: uid(), subject: String(m.subject ?? m.title ?? ""), from: String(m.from ?? ""), received: String(m.date ?? ""), bodyPreview: "", text: String(m.text ?? "") };
@@ -136,7 +137,8 @@ export default function App() {
       { label: "Load the REDCap data dictionary", done: !!st?.dict?.fields.length, hint: "Drop the data dictionary (or a REDCap form page) in Files and emails above.", go: { text: "Open chart review", onClick: () => openChartReview(p, "REDCap form") } },
       { label: "Load your registry spreadsheet", done: !!reg?.path, hint: "Point ChartPilot at the xlsx or CSV you keep patients in.", go: { text: "Open registry", onClick: () => openChartReview(p, "Registry") } },
       { label: "Map registry columns to REDCap fields", done: !!reg && Object.keys(reg.map).length > 0, hint: "Use Suggest matches, then check each row.", go: { text: "Open registry", onClick: () => openChartReview(p, "Registry") } },
-      { label: "Teach and approve one Epic route", done: routes.some((r) => r.approved), hint: "In Training, name the tabs to click to reach labs, notes, imaging. Approve it to run.", go: { text: "Open training", onClick: () => { openChartReview(p); setPage("Training"); } } },
+      { label: "Set the MRN and encounter-date columns", done: !!reg?.mrnCol, hint: "In Registry, pick which column holds the MRN (and the encounter date). ChartPilot uses them to open the right patient.", go: { text: "Open registry", onClick: () => openChartReview(p, "Registry") } },
+      { label: "Teach and approve one Epic route", done: routes.some((r) => r.approved), hint: "In Training, use Practice capture to point at each Epic tab, add an open-patient and encounter-by-date step, then approve it.", go: { text: "Open training", onClick: () => { openChartReview(p); setPage("Training"); } } },
       { label: "Train on 10 practice charts", done: trained >= 10, hint: `${trained} of 10 so far. In Review, show ChartPilot where you find each field.`, go: { text: "Open chart review", onClick: () => openChartReview(p, "Reviews") } },
     ];
   };

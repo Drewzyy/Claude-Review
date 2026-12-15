@@ -73,6 +73,7 @@ export default function Review({ dict, study, setStudy, r, setR, rules, learn, l
     let off = false;
     (async () => {
       if (!isTauri() || !registry?.path || !(registry.mrnCol || registry.dateCol)) return;
+      if (/mrn|dob|birth/i.test(registry.idCol)) return; // don't auto-match patients on an identifier column
       try {
         const { invoke } = await import("@tauri-apps/api/core");
         const isX = /\.xlsx?$/i.test(registry.path);

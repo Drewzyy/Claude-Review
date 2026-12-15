@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Obs, boxAtPoint, excludeRects, parseObs, Rect, toNorm } from "./core/extract";
-import { findLabel, Route, runRoute, RunResult } from "./core/navigate";
+import { Obs, excludeRects, parseObs, Rect, toNorm } from "./core/extract";
+import { findLabel, stepFromCursor, Route, runRoute, RunResult } from "./core/navigate";
 
 const core = () => import("@tauri-apps/api/core");
 const ev = () => import("@tauri-apps/api/event");
@@ -96,12 +96,19 @@ export function Routes({ routes, setRoutes }: { routes: Route[]; setRoutes: (r: 
       const i = curRef.current; if (i < 0) { setMsg("Pick or add a route first, then capture."); return; }
       const o = await readScreen(); if (o === "UNCHANGED") return;
       const { x, y } = await cursorPos();
-      const hit = boxAtPoint(o, x, y);
-      if (!hit) { setMsg("Point the mouse at a tab or link in Epic, then press Cmd+Shift+K."); return; }
-      const rr = routesRef.current, step = { label: hit.text, x: hit.x + (hit.w ?? 0) / 2, y: 1 - hit.y, kind: "click" as const };
+      const step = stepFromCursor(o, x, y);
+      if ("error" in step) { setMsg(step.error); return; }
+      const rr = routesRef.current;
       setRoutes(rr.map((z, j) => (j === i ? { ...z, steps: [...z.steps, step], approved: false } : z)));
-      setMsg(`Recorded "${hit.text}". Click it yourself in Epic, point at the next one, press Cmd+Shift+K.`);
+      setMsg(`Recorded "${step.label}". Click it yourself in Epic, point at the next one, then capture again.`);
     } catch (e) { setMsg(String(e)); }
+  };
+  const [countdown, setCountdown] = useState(0);
+  const captureIn3 = () => {
+    if (!isTauri()) return setMsg("Works in the installed Mac app.");
+    if (cur < 0) return setMsg("Pick or add a route first.");
+    let n = 3; setCountdown(n);
+    const t = setInterval(() => { n -= 1; setCountdown(n); if (n <= 0) { clearInterval(t); setCountdown(0); captureStep(); } }, 1000);
   };
   useEffect(() => {
     if (!capturing || !isTauri()) return;
@@ -139,9 +146,10 @@ export function Routes({ routes, setRoutes }: { routes: Route[]; setRoutes: (r: 
     </div>
     {r && <>
       <div className="row" style={{ margin: "0 0 6px" }}>
-        {!capturing ? <button className="pill" disabled={!status?.[2]} title={status?.[2] ? "" : "Turn on Accessibility first"} onClick={() => { setCapturing(true); setMsg("Capture on. Point at a tab or link in Epic and press Cmd+Shift+K to record it. Click Done when finished."); }}>Practice capture</button>
+        {!capturing ? <button className="pill" disabled={!status?.[2]} title={status?.[2] ? "" : "Turn on Accessibility first"} onClick={() => { setCapturing(true); setMsg("Capture on. Point at a tab or link in Epic and press Cmd+Shift+K to record it. If the key does nothing (Citrix may catch it), use Capture in 3s. Click Done when finished."); }}>Practice capture</button>
           : <button className="stop" onClick={() => { setCapturing(false); setMsg("Capture off."); }}>Done capturing</button>}
-        <span className="muted small">{capturing ? "Point at each tab in Epic, press Cmd+Shift+K. Then mark one step as open-patient and add the encounter step if you want." : "Record steps by pointing instead of typing labels."}</span>
+        <button className="pill" disabled={!status?.[2] || countdown > 0 || cur < 0} onClick={captureIn3}>{countdown > 0 ? `Capturing in ${countdown}` : "Capture in 3s"}</button>
+        <span className="muted small">{capturing ? "Point at each tab in Epic, press Cmd+Shift+K (or use Capture in 3s). Then mark one step as open-patient and add the encounter step if you want." : "Record steps by pointing instead of typing labels. Capture in 3s works even if Citrix catches the hotkey."}</span>
       </div>
       <ol className="small">{r.steps.map((s, i) => <li key={i}>{s.rebanner ? <>Open the patient (type the MRN into <b>{s.label}</b>)</> : s.kind === "row" ? <>Open the encounter matching the date</> : s.kind === "search" ? <>Search <b>{s.label}</b> for <b>{s.text}</b></> : s.kind === "scroll" ? <>Scroll</> : <>Click <b>{s.label}</b></>}{s.expect && <> then expect <b>{s.expect}</b></>} <button className="pill" onClick={() => upd({ steps: r.steps.filter((_, j) => j !== i) })}>remove</button></li>)}</ol>
       <div className="row">

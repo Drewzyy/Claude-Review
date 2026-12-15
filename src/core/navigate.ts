@@ -1,6 +1,6 @@
 // Taught Epic navigation. Clicks only labels the user taught and approved, verifies every step,
 // never types, never clicks risky words, and stops if the patient banner changes.
-import { Obs } from "./extract";
+import { Obs, boxAtPoint } from "./extract";
 
 // x,y: normalized top-left coords of the taught click. kind: click a tab (default), search = click then type + Enter,
 // scroll = move the view, row = click the on-screen row containing `text` (e.g. an encounter date).
@@ -67,6 +67,16 @@ export function sameBanner(a: string, b: string): boolean {
   const A = new Set(a.split(" ")), B = new Set(b.split(" "));
   const inter = [...A].filter((t) => B.has(t)).length;
   return (2 * inter) / (A.size + B.size) >= 0.8; // then tolerate small OCR noise on the rest
+}
+
+/** Build a click step from where the cursor points. Refuses blocked words and whole-row boxes that would click the wrong thing. */
+export function stepFromCursor(obs: Obs[], x: number, y: number): Step | { error: string } {
+  const hit = boxAtPoint(obs, x, y);
+  if (!hit) return { error: "point the mouse at a tab or link in Epic, then capture" };
+  const text = hit.text.trim();
+  if (BLOCK.test(text)) return { error: `"${text}" contains a blocked word; type the tab name instead` };
+  if (text.split(/\s+/).length > 3 || (hit.w ?? 0) > 0.2) return { error: "that looks like a whole row of text, not one tab; type the tab name instead" };
+  return { label: text, x: hit.x + (hit.w ?? 0) / 2, y: 1 - hit.y, kind: "click" };
 }
 
 export interface Deps { read(): Promise<Obs[]>; click(x: number, y: number): Promise<void>; scroll(lines: number): Promise<void>; type(text: string, enter: boolean): Promise<void>; sleep(ms: number): Promise<void>; stopped(): boolean; status(s: string): void }

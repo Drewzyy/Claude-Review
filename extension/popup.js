@@ -81,6 +81,12 @@ $("read").onclick = async () => {
   } catch (e) { show("bad", e.message); }
 };
 
+$("practice").onclick = async () => {
+  const r = await CPBridge.post("/inbox", { kind: "practice" });
+  if (r.ok) show("ok", "Opened the practice run in ChartPilot. Switch to the app, pick a route, and use Practice capture.");
+  else show("bad", r.error === "unreachable" ? "ChartPilot is not reachable. Start the app, then try again." : r.error === "no-token" ? "Not paired yet." : r.error);
+};
+
 $("go").onclick = async () => {
   const plan = await clipboardPlan();
   if (!plan) return show("bad", "Clipboard does not have ChartPilot fill data. In ChartPilot: Review > Report > Copy fill data, then try again.");

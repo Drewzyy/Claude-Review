@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { findLabel, banner, sameBanner, runRoute, dateMatches, findRowByText, subst, Route, Deps } from "./navigate";
+import { findLabel, banner, sameBanner, runRoute, dateMatches, findRowByText, subst, stepFromCursor, Route, Deps } from "./navigate";
 import { Obs } from "./extract";
 // screen helper: text at top-left normalized (x, yTop)
 const box = (text: string, x: number, yTop: number, w = 0.06): Obs => ({ text, x, y: 1 - yTop, w, h: 0.02, conf: 1 });
@@ -111,6 +111,18 @@ describe("open patient by MRN, encounter by date", () => {
     // the MRN and date never appear in the log
     expect(res.log.join("\n")).not.toMatch(/E1234567|2024-03-15/);
     expect(res.log.join("\n")).toMatch(/Opened the patient/);
+  });
+
+  it("stepFromCursor records a single tab but refuses a whole row or a blocked word", () => {
+    const tab = box("Labs", 0.2, 0.35, 0.06);
+    const strip = box("Chart Review Results Review Notes Imaging", 0.1, 0.3, 0.5);
+    const toolbar = box("Sign", 0.6, 0.3, 0.05);
+    const good = stepFromCursor([tab], 0.22, 0.35);
+    expect("error" in good).toBe(false);
+    if (!("error" in good)) { expect(good.label).toBe("Labs"); expect(good.kind).toBe("click"); }
+    expect("error" in stepFromCursor([strip], 0.3, 0.3)).toBe(true); // whole row
+    expect("error" in stepFromCursor([toolbar], 0.62, 0.3)).toBe(true); // blocked word
+    expect("error" in stepFromCursor([tab], 0.9, 0.9)).toBe(true); // nothing under cursor
   });
 
   it("fails clearly when the MRN does not show in the banner", async () => {
