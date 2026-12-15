@@ -4,6 +4,9 @@
 // underscores as spaces. The real variable is never changed, only how it reads on screen.
 export const pretty = (variable: string) => variable.replace(/_/g, " ").trim();
 
+// REDCap labels often carry HTML (e.g. <b>..</b><br>). Strip it to plain text for display.
+export const cleanLabel = (label: string) => label.replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
+
 export interface FieldStrategy {
   variable: string;
   primary: string[]; secondary: string[];

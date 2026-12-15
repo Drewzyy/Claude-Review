@@ -9,7 +9,7 @@ import { Dictionary, RedcapField } from "./core/redcap";
 import { visibility } from "./core/branching";
 import { validateValue } from "./core/validate";
 import { crossCheck } from "./core/crossfield";
-import { Study, FieldState, resolveAbsence, pretty } from "./core/study";
+import { Study, FieldState, resolveAbsence, pretty, cleanLabel } from "./core/study";
 import { parseStamp, windowFrom } from "./core/time";
 import { reconcile, TxEvent, EventKind } from "./core/transfusion";
 import example from "../studies/default.json";
@@ -248,8 +248,8 @@ function FieldRow({ f, x, on, pick, upd, study, hits }: { f: RedcapField; x: Ent
   };
   return <div className={`field ${on ? "on" : ""} ${x.state}`} onClick={pick}>
     <div className="row" style={{ margin: 0 }}>
-      <span className="fname" title={f.variable}>{f.label || pretty(f.variable)}{f.required && <span className="req"> *</span>}</span>
-      <span className="muted small mono" style={{ flex: 1 }}>{f.label ? pretty(f.variable) : ""}</span>
+      <span className="fname" title={f.variable}>{pretty(f.variable)}{f.required && <span className="req"> *</span>}</span>
+      <span className="muted small lbl" title={cleanLabel(f.label)}>{cleanLabel(f.label)}</span>
       {hits > 0 && !x.state && <span className="badge">{hits} found</span>}
       {STATES.map((s) => <button key={s} className={`pill ${x.state === s ? "on" : ""}`} onClick={() => setState(s)}>{s.replace("_", " ").toLowerCase()}</button>)}
     </div>

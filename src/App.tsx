@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseDictionary, Dictionary, RedcapField } from "./core/redcap";
 import { visibility } from "./core/branching";
 import Review, { ReviewState, newReview, exampleStudy } from "./Review";
-import { Study, cleanRules } from "./core/study";
+import { Study, cleanRules, pretty } from "./core/study";
 import { seal, open, deviceKey } from "./core/vault";
 
 import { parsePasted, mergeForm } from "./core/pasteform";
@@ -253,7 +253,7 @@ const STEPS = [
   ["After every ChartPilot update", "macOS may forget the two permissions above after an update. If screen reading finds no text or Auto-find says Accessibility is off: in both lists, select ChartPilot, click minus, add it again, then restart ChartPilot."],
   ["Run Citrix in a window", "Keep the Citrix/Epic window on your main display, not in full screen, with ChartPilot beside it or on another display."],
   ["Check your institution's rules", "Confirm screen capture and input automation are allowed on this computer and in your Citrix session. ChartPilot will not try to get around blocks."],
-  ["Create your study", "Use the Study menu at the top and pick + New study (for example COBTT)."],
+  ["Create your study", "Use the Study menu at the top and pick + New study. Name it whatever you call the study, for example its short acronym."],
   ["Install the Chrome extension (do this before adding forms)", "In ChartPilot open Chart Review > Autopilot and copy the extension folder path shown there. In Chrome go to chrome://extensions, turn on Developer mode (top right), click Load unpacked, and pick that folder. Pin it from the puzzle icon. Load it from this folder, not the download zip, so ChartPilot can refresh it for you on every update."],
   ["Add your forms", "Open each REDCap form in Chrome, click the extension, click Read this form, then in ChartPilot go to REDCap Configuration and click Paste from clipboard. If you can get the data dictionary CSV, load it too: it adds the branching logic."],
 ] as const;
@@ -330,7 +330,7 @@ function RedcapConfig({ dict, setDict }: { dict: Dictionary | null; setDict: (d:
         <tbody>{fields.map((f) => {
           const vis = visibility(f.branching, vals);
           return <tr key={f.variable} className={vis}>
-            <td className="mono">{f.variable}{f.required && <span className="req"> *</span>}</td>
+            <td title={f.variable}>{pretty(f.variable)}{f.required && <span className="req"> *</span>}</td>
             <td>{f.label}</td><td>{f.type}</td>
             <td className="mono small">{f.branching || "always"}{vis === "unknown" && <span className="warn"> logic not supported yet</span>}</td>
             <td><TestInput f={f} vals={vals} set={setVals} /></td>

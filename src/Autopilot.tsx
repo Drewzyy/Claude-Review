@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { bridgeInfo, bridgeTake, bridgeSetPlan, bridgeClearPlan } from "./core/bridge";
 import type { ReviewState } from "./Review";
+import { pretty } from "./core/study";
 
 export interface InboxMsg { kind: string; [k: string]: any }
 export interface FillReport { filled?: string[]; mismatched?: string[]; missing?: string[]; blank?: string[]; url?: string }
@@ -62,8 +63,8 @@ export function AutopilotPanel({ study, r, report }: { study: string; r: ReviewS
     </div>
     {msg && <div className="small">{msg}</div>}
     {report && <div className="small"><b>Last fill</b>: {report.filled?.length ?? 0} filled
-      {!!report.mismatched?.length && <span className="err">, check: {report.mismatched.join(", ")}</span>}
-      {!!report.missing?.length && <span className="muted">, not on that page: {report.missing.join(", ")}</span>}
+      {!!report.mismatched?.length && <span className="err">, check: {report.mismatched.map(pretty).join(", ")}</span>}
+      {!!report.missing?.length && <span className="muted">, not on that page: {report.missing.map(pretty).join(", ")}</span>}
       {!!report.blank?.length && <span className="muted">, left blank for you: {report.blank.join(", ")}</span>}</div>}
   </div>;
 }

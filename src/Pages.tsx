@@ -3,7 +3,7 @@ import { Dictionary } from "./core/redcap";
 import { RuleSet, approve, rollback, isLearned } from "./core/learning";
 import { parseRegistry, findRow, previewChanges, applyChanges, serialize, verifySaved, suggestMap, guessColumns, Registry, Change } from "./core/registry";
 import { validateValue } from "./core/validate";
-import { Study, pretty } from "./core/study";
+import { Study, pretty, cleanLabel } from "./core/study";
 import type { ReviewState } from "./Review";
 
 const tauri = () => "__TAURI_INTERNALS__" in window;
@@ -42,7 +42,7 @@ export function Training({ rules, setRules, reviews, dict }: { rules: RuleSet; s
       <div className="stat"><div className="k">Rule version</div><div className="v">{rules.version}</div></div></div>
     <table><thead><tr><th>Field</th><th>Where</th><th>Search word</th><th>Found</th><th>Last used</th><th>Status</th><th></th></tr></thead><tbody>
       {rules.rules.map((r) => <tr key={r.variable + r.location}>
-        <td className="mono">{r.variable}</td><td>{r.location}</td><td>{r.terms.join(", ")}</td><td>{r.stats.success}</td>
+        <td title={r.variable}>{pretty(r.variable)}</td><td>{r.location}</td><td>{r.terms.join(", ")}</td><td>{r.stats.success}</td>
         <td className="muted small">{r.stats.lastUsed ? new Date(r.stats.lastUsed).toLocaleDateString() : ""}</td>
         <td>{isLearned(r) ? <span className="ok">learned</span> : r.approved ? "approved, needs more patients" : "suggested"}</td>
         <td>{!r.approved && <button className="pill" onClick={() => setRules(approve(rules, r.variable, r.location))}>Approve</button>}
@@ -144,7 +144,7 @@ export function RegistryPage({ dict, reviews, cfg, setCfg, log }: { dict: Dictio
         <p className="muted small">Only mapped columns are ever written. Existing values are never overwritten.</p>
         <table><tbody>{reg.headers.filter((h) => h !== cfg.idCol).map((h) => <tr key={h}><td>{h}</td><td>
           <select value={cfg.map[h] ?? ""} onChange={(e) => { const map = { ...cfg.map }; if (e.target.value) map[h] = e.target.value; else delete map[h]; setCfg({ ...cfg, map }); }}>
-            <option value="">(do not write)</option>{dict.fields.map((f) => <option key={f.variable} value={f.variable}>{f.label ? `${pretty(f.variable)}: ${f.label}` : pretty(f.variable)}</option>)}</select></td></tr>)}</tbody></table>
+            <option value="">(do not write)</option>{dict.fields.map((f) => <option key={f.variable} value={f.variable}>{f.label ? `${pretty(f.variable)}: ${cleanLabel(f.label).slice(0, 60)}` : pretty(f.variable)}</option>)}</select></td></tr>)}</tbody></table>
       </div>
       <div className="card row">
         <select value={rid} onChange={(e) => setRid(e.target.value)}><option value="">Pick a review</option>{reviews.map((r) => <option key={r.id}>{r.id}</option>)}</select>

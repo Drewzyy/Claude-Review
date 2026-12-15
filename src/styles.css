@@ -54,7 +54,7 @@ html.clear,html.clear body,html.clear #root{background:transparent!important}
 .tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}.tf{display:flex;flex-direction:column;font-size:11px;color:var(--m);gap:2px}
 .tlog{padding:4px 0;border-bottom:1px solid var(--b)}.drop{border:2px dashed var(--b);border-radius:12px;padding:18px;text-align:center;color:var(--m);display:flex;flex-direction:column;gap:8px}.drop.over{border-color:var(--a);color:var(--t)}
 .tcols>*{min-width:0}.tadd input[type=date]{flex:0 0 120px}
-.fname{font-weight:600;font-size:13px}.field .row.meta .val{flex:2 1 160px}.field .row.meta input,.field .row.meta select{flex:1 1 110px;min-width:90px}
+.fname{font-weight:600;font-size:13px;white-space:nowrap}.lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.field .row.meta .val{flex:2 1 160px}.field .row.meta input,.field .row.meta select{flex:1 1 110px;min-width:90px}
 .nav.guide{color:var(--a);margin-top:4px}.nav.guide:hover{background:var(--s2)}
 .tour-scrim{position:fixed;inset:0;background:rgba(10,11,14,.5);z-index:1000}
 .tour-ring{position:fixed;border:2px solid var(--a);border-radius:8px;box-shadow:0 0 14px rgba(122,162,255,.6);pointer-events:none;transition:all .18s ease;z-index:1001}
