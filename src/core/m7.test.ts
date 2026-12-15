@@ -39,8 +39,8 @@ tot,m,,text,Total,,,integer,,,,,
 a,m,,text,A,,,integer,,,,,
 b,m,,text,B,,,integer,,,,,`);
   it("branching consistency and required", () => {
-    expect(crossCheck(d.fields, { txa: "0", txa_dose: "1" }, [])).toEqual(["txa_dose has a value but its branching logic hides it"]);
-    expect(crossCheck(d.fields, { txa: "1" }, [])).toEqual(["txa_dose is required and empty"]);
+    expect(crossCheck(d.fields, { txa: "0", txa_dose: "1" }, [])).toEqual(["txa dose has a value but its branching logic hides it"]);
+    expect(crossCheck(d.fields, { txa: "1" }, [])).toEqual(["txa dose is required and empty"]);
   });
   it("sums and date order", () => {
     expect(crossCheck(d.fields, { txa: "0", tot: "5", a: "2", b: "2" }, [{ kind: "sum", total: "tot", parts: ["a", "b"] }])).toHaveLength(1);

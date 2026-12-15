@@ -249,10 +249,11 @@ function FieldRow({ f, x, on, pick, upd, study, hits }: { f: RedcapField; x: Ent
   return <div className={`field ${on ? "on" : ""} ${x.state}`} onClick={pick}>
     <div className="row" style={{ margin: 0 }}>
       <span className="fname" title={f.variable}>{pretty(f.variable)}{f.required && <span className="req"> *</span>}</span>
-      <span className="muted small lbl" title={cleanLabel(f.label)}>{cleanLabel(f.label)}</span>
+      <span style={{ flex: 1 }} />
       {hits > 0 && !x.state && <span className="badge">{hits} found</span>}
       {STATES.map((s) => <button key={s} className={`pill ${x.state === s ? "on" : ""}`} onClick={() => setState(s)}>{s.replace("_", " ").toLowerCase()}</button>)}
     </div>
+    {cleanLabel(f.label) && <div className="muted small flbl" title={cleanLabel(f.label)}>{cleanLabel(f.label)}</div>}
     <div className="row meta" style={{ margin: "6px 0 0" }}>
       {f.choices.length && f.type !== "checkbox"
         ? <select className="val" value={x.value} onChange={(ev) => upd({ value: ev.target.value, state: x.state || "POPULATED" })}><option value="" />{f.choices.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}</select>

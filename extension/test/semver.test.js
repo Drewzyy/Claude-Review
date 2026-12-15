@@ -12,6 +12,7 @@ describe("semverNewer", () => {
   it("compares numerically", () => {
     expect(semverNewer("0.9.3", "0.9.2")).toBe(true);
     expect(semverNewer("0.10.0", "0.9.9")).toBe(true);
+    expect(semverNewer("0.9.10", "0.9.9")).toBe(true); // two-digit patch must beat single digit
     expect(semverNewer("1.0.0", "0.99.99")).toBe(true);
   });
   it("is strict and tolerant", () => {

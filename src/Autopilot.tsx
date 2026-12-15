@@ -25,9 +25,17 @@ export function useBridgeInbox(handle: (m: InboxMsg) => void) {
 export function Pairing() {
   const [info, setInfo] = useState<{ port: number; token: string; running: boolean } | null>(null), [msg, setMsg] = useState("");
   const [dir, setDir] = useState("");
+  const [acc, setAcc] = useState<boolean | null>(null);
   useEffect(() => { bridgeInfo().then(setInfo).catch(() => setInfo(null)); }, []);
-  useEffect(() => { if ("__TAURI_INTERNALS__" in window) invoke<string>("ext_dir").then(setDir).catch(() => {}); }, []);
-  return <div className="card"><h3>Chrome extension connection</h3>
+  useEffect(() => { if ("__TAURI_INTERNALS__" in window) { invoke<string>("ext_dir").then(setDir).catch(() => {}); invoke<[boolean, boolean, boolean]>("auto_status").then((s) => setAcc(s[2])).catch(() => {}); } }, []);
+  return <>
+    {acc !== null && <div className="card"><h3>Accessibility permission</h3>
+      {acc ? <div className="ok small">Accessibility is on. Auto-find can click the tabs you teach it in Epic.</div>
+        : <><div className="warn small">Accessibility is off. Auto-find cannot click until you turn it on.</div>
+          <div className="row" style={{ marginTop: 6 }}><button className="primary" onClick={async () => { const t = await invoke<boolean>("request_accessibility").catch(() => false); setAcc(t); if (!t) setMsg("macOS was asked. If no dialog appeared, open System Settings > Privacy & Security > Accessibility, click +, add /Applications/ChartPilot.app, turn it on, then restart ChartPilot."); }}>Turn on Accessibility</button>
+            <span className="muted small">This makes ChartPilot appear in the Accessibility list. If it still does not show, add it with the + button there, then restart ChartPilot.</span></div></>}
+    </div>}
+    <div className="card"><h3>Chrome extension connection</h3>
     {!info?.running ? <div className="muted small">The connection only runs in the installed Mac app.</div> : <>
       <div className="small">Pairing code: <span className="mono">{info.token}</span></div>
       <div className="row"><button className="primary" onClick={async () => { try { await navigator.clipboard.writeText(info.token); setMsg("Copied. In Chrome, click the ChartPilot extension, paste it in Pairing code, click Save."); } catch { setMsg("Select the code above and press Cmd+C."); } }}>Copy pairing code</button>
@@ -37,7 +45,8 @@ export function Pairing() {
       <div className="muted">Load the extension in Chrome from this folder once (chrome://extensions, Developer mode, Load unpacked). After that, app updates refresh it for you.</div>
       <div className="row"><button onClick={() => revealItemInDir(dir).catch(() => setMsg("Could not open the folder. Open it from the path above."))}>Open folder</button>
         <button onClick={async () => { try { await navigator.clipboard.writeText(dir); setMsg("Folder path copied. In Chrome: chrome://extensions, Developer mode, Load unpacked, paste it."); } catch { setMsg("Select the path above and press Cmd+C."); } }}>Copy path</button></div></div>}
-  </div>;
+    </div>
+  </>;
 }
 
 /** Values the review has filled (POPULATED) become the plan the extension types into REDCap. */
