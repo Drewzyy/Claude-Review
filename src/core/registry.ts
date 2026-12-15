@@ -11,6 +11,15 @@ function overlap(a: Set<string>, b: Set<string>): number {
   const inter = A.filter((t) => B.has(t)).length;
   return inter / Math.max(A.length, B.size);
 }
+/** Guess the record-id, MRN and encounter-date columns from the headers, so the user picks nothing. Empty string when unsure. */
+export function guessColumns(headers: string[]): { idCol: string; mrnCol: string; dateCol: string } {
+  const find = (re: RegExp) => headers.find((h) => re.test(h)) ?? "";
+  const mrnCol = find(/\bmrn\b|medical\s*record|\bmr\s*#|\bmr\s*no\b/i);
+  const dateCol = find(/\b(surgery|procedure|operative|op|encounter|visit|admission|admit|index|event)\b.*date|date.*\b(surgery|procedure|encounter|visit|admission|index)\b/i) || find(/\bdos\b|date of (surgery|service|procedure|admission)/i) || find(/\bdate\b/i);
+  const idCol = find(/record\s*id|study\s*id|subject\s*id|\bredcap|^id$|record\b/i) || (headers.find((h) => h !== mrnCol) ?? headers[0] ?? "");
+  return { idCol, mrnCol, dateCol };
+}
+
 /** The MRN and encounter date for a record id, read from the columns the user chose. Empty when not found or not configured. */
 export function patientVars(reg: Registry, cfg: { idCol: string; mrnCol?: string; dateCol?: string }, id: string): { mrn: string; encounter_date: string; found: boolean } {
   const f = findRow(reg, cfg.idCol, id, true);

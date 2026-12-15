@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { suggestMap, patientVars, parseRegistry } from "./registry";
+import { suggestMap, patientVars, parseRegistry, guessColumns } from "./registry";
 
 const fields = [
   { variable: "age_at_dx", label: "Age at diagnosis" },
@@ -32,6 +32,19 @@ describe("suggestMap", () => {
     const f = [{ variable: "surgery_type", label: "Surgery type" }, { variable: "surgery_date", label: "Surgery date" }];
     expect(suggestMap(["Surgery date"], f, {}, "ID")["Surgery date"]).toBe("surgery_date");
     expect(suggestMap(["Surgery date"], [f[0]], {}, "ID")["Surgery date"]).toBeUndefined();
+  });
+});
+
+describe("guessColumns", () => {
+  it("picks record id, MRN and encounter date from common headers", () => {
+    const g = guessColumns(["Record ID", "MRN", "Surgery Date", "ECOG"]);
+    expect(g).toEqual({ idCol: "Record ID", mrnCol: "MRN", dateCol: "Surgery Date" });
+  });
+  it("falls back sensibly and never picks MRN as the id", () => {
+    const g = guessColumns(["MRN", "Age", "Visit Date"]);
+    expect(g.mrnCol).toBe("MRN");
+    expect(g.dateCol).toBe("Visit Date");
+    expect(g.idCol).not.toBe("MRN");
   });
 });
 

@@ -119,14 +119,33 @@ export default function Review({ dict, study, setStudy, r, setR, rules, learn, l
     if (res.pages.length) { setChart(res.pages.map((p) => p.join("\n")).join("\n")); setWhere(rt.name); setScanMsg(`Read ${res.pages.length} page(s) from ${rt.name}. Check the suggestions.`); }
     else setScanMsg(res.error ? `Stopped: ${res.error}. Nothing was entered. Fix the screen and run again when ready.` : "");
   };
+  // One place that turns an on-screen candidate into an entry, so single-click and bulk stay in step.
+  const entryFrom = (f: RedcapField, c: Candidate, forceReview: boolean): Partial<Entry> => {
+    const chk = validateValue(f, c.value);
+    return { value: chk.ok ? chk.value! : c.value, source: where || e[f.variable]?.source || "", time: c.time ?? "", excerpt: c.line, state: (forceReview || c.negated) ? "UNVERIFIED" : "POPULATED" };
+  };
   const use = (c: Candidate) => {
     if (!selField) return;
-    const chk = validateValue(selField, c.value);
-    upd(sel, { value: chk.ok ? chk.value! : c.value, source: where || e[sel]?.source || "", time: c.time ?? "", excerpt: c.line, state: c.negated ? "UNVERIFIED" : "POPULATED" });
+    upd(sel, entryFrom(selField, c, false));
     if (where) { const term = termsFor(selField).find((t) => c.line.toLowerCase().includes(t.toLowerCase())) ?? ""; learn(sel, where, term); }
   };
+  // One click: put the top unused on-screen match into every empty field, marked unverified so you review them.
+  const fillBest = () => {
+    const used = new Set<string>();
+    const fills: [string, Partial<Entry>][] = [];
+    for (const f of shown) {
+      if (e[f.variable]?.state) continue;
+      const c = candFor(f).find((x) => !used.has(x.line)); if (!c) continue;
+      used.add(c.line);
+      fills.push([f.variable, entryFrom(f, c, true)]);
+    }
+    if (!fills.length) { setScanMsg("Nothing new on screen matches an empty field. Read more of the chart."); return; }
+    setR((x) => { const entries = { ...x.entries }; for (const [v, p] of fills) entries[v] = { ...(entries[v] ?? blank()), ...p }; return { ...x, entries } as ReviewState; });
+    setScanMsg(`Auto-filled ${fills.length} field(s) from the screen, marked unverified. Check each one. Nothing is saved.`);
+  };
   const issues = crossCheck(formFields, vals, []);
-  const done = shown.filter((f) => e[f.variable]?.state).length;
+  // UNVERIFIED is not resolved: bulk-fill must not make the count look done.
+  const done = shown.filter((f) => { const s = e[f.variable]?.state; return s && s !== "UNVERIFIED"; }).length;
 
   const fillJson = () => JSON.stringify(Object.fromEntries(shown.flatMap((f) => {
     const x = e[f.variable]; if (!x || !["POPULATED", "NOT_DOCUMENTED"].includes(x.state)) return [];
@@ -188,6 +207,10 @@ export default function Review({ dict, study, setStudy, r, setR, rules, learn, l
             <input style={{ width: 130 }} placeholder="patient MRN" value={mrn} onChange={(ev) => { setMrn(ev.target.value); setFromReg(false); }} />
             <input style={{ width: 130 }} placeholder="encounter date" value={encDate} onChange={(ev) => { setEncDate(ev.target.value); setFromReg(false); }} />
             <span className="muted small">{fromReg ? "From your registry for this record. Used only to open the chart, not saved." : "Used only to open the chart. Not saved."}</span>
+          </div>}
+          {lines.length > 0 && <div className="row" style={{ margin: "0 0 8px" }}>
+            <button onClick={fillBest}>Fill best matches</button>
+            <span className="muted small">Puts the top on-screen match into every empty field at once. Marked unverified. Check each, nothing is saved.</span>
           </div>}
           {scanMsg && <p className="muted small">{scanMsg}</p>}
           {runLog.length > 0 && <details className="small"><summary className="muted">What it did</summary>{runLog.map((l, i) => <div key={i}>{l}</div>)}</details>}

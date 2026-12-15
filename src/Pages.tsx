@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Dictionary } from "./core/redcap";
 import { RuleSet, approve, rollback, isLearned } from "./core/learning";
-import { parseRegistry, findRow, previewChanges, applyChanges, serialize, verifySaved, suggestMap, Registry, Change } from "./core/registry";
+import { parseRegistry, findRow, previewChanges, applyChanges, serialize, verifySaved, suggestMap, guessColumns, Registry, Change } from "./core/registry";
 import { validateValue } from "./core/validate";
 import { Study } from "./core/study";
 import type { ReviewState } from "./Review";
@@ -74,8 +74,16 @@ export function RegistryPage({ dict, reviews, cfg, setCfg, log }: { dict: Dictio
     return X.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]], { blankrows: false });
   };
   const load = async (path = cfg.path) => {
-    try { setErr(""); const r = parseRegistry(await readAny(path), isX(path) ? "," : undefined); setReg(r); setCfg({ ...cfg, path, idCol: cfg.idCol || r.headers[0] }); }
-    catch (e) { setErr(String(e)); }
+    try {
+      setErr(""); const r = parseRegistry(await readAny(path), isX(path) ? "," : undefined); setReg(r);
+      // Auto-detect the key columns and propose mappings so nothing has to be picked by hand. You can still change any of it.
+      const g = guessColumns(r.headers);
+      const next = { ...cfg, path, idCol: cfg.idCol || g.idCol || r.headers[0], mrnCol: cfg.mrnCol ?? (g.mrnCol || undefined), dateCol: cfg.dateCol ?? (g.dateCol || undefined) };
+      if (dict && Object.keys(next.map).length === 0) next.map = suggestMap(r.headers, dict.fields, {}, next.idCol);
+      setCfg(next);
+      const guessed = [g.mrnCol && "MRN", g.dateCol && "encounter date", Object.keys(next.map).length && `${Object.keys(next.map).length} columns`].filter(Boolean);
+      if (guessed.length) setMsg(`Auto-detected ${guessed.join(", ")} from the headers. Check each one below. Nothing is written to your registry file until you preview and save per patient.`);
+    } catch (e) { setErr(String(e)); }
   };
   if (!tauri()) return <><h1>Patient Registry</h1><div className="card">Works in the installed Mac app.</div></>;
   const build = () => {
