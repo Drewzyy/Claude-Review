@@ -32,8 +32,17 @@ export function Pairing() {
     {acc !== null && <div className="card"><h3>Accessibility permission</h3>
       {acc ? <div className="ok small">Accessibility is on. Auto-find can click the tabs you teach it in Epic.</div>
         : <><div className="warn small">Accessibility is off. Auto-find cannot click until you turn it on.</div>
-          <div className="row" style={{ marginTop: 6 }}><button className="primary" onClick={async () => { const t = await invoke<boolean>("request_accessibility").catch(() => false); setAcc(t); if (!t) setMsg("macOS was asked. If no dialog appeared, open System Settings > Privacy & Security > Accessibility, click +, add /Applications/ChartPilot.app, turn it on, then restart ChartPilot."); }}>Turn on Accessibility</button>
-            <span className="muted small">This makes ChartPilot appear in the Accessibility list. If it still does not show, add it with the + button there, then restart ChartPilot.</span></div></>}
+          <div className="row" style={{ marginTop: 6 }}><button className="primary" onClick={async () => { const t = await invoke<boolean>("request_accessibility").catch(() => false); setAcc(t); if (!t) setMsg("macOS was asked. If no dialog appeared, follow the steps under \"Not showing up in the Accessibility list?\" below."); }}>Turn on Accessibility</button>
+            <span className="muted small">This should make ChartPilot appear in the Accessibility list so you can turn it on.</span></div>
+          <details className="small" style={{ marginTop: 8 }}><summary className="muted">Not showing up in the Accessibility list?</summary>
+            <p className="muted" style={{ lineHeight: 1.5 }}>ChartPilot is not signed by an Apple developer account, so macOS quarantines it and will not let it into the Accessibility list until you clear that. One time:</p>
+            <ol className="muted" style={{ lineHeight: 1.6, paddingLeft: 18 }}>
+              <li>In Finder, drag ChartPilot into your Applications folder. Do not run it from the disk image or Downloads.</li>
+              <li>Open Terminal and run the command below (copy it with the button), then press Return.</li>
+              <li>Open ChartPilot from Applications and click Turn on Accessibility again, or add it with the + button in the Accessibility list.</li>
+            </ol>
+            <div className="row"><code className="mono" style={{ background: "var(--s2)", padding: "3px 6px", borderRadius: 5 }}>xattr -dr com.apple.quarantine /Applications/ChartPilot.app</code>
+              <button onClick={async () => { try { await navigator.clipboard.writeText("xattr -dr com.apple.quarantine /Applications/ChartPilot.app"); setMsg("Command copied. Paste it into Terminal and press Return, then reopen ChartPilot."); } catch { setMsg("Select the command above and press Cmd+C."); } }}>Copy command</button></div></details></>}
     </div>}
     <div className="card"><h3>Chrome extension connection</h3>
     {!info?.running ? <div className="muted small">The connection only runs in the installed Mac app.</div> : <>
