@@ -137,8 +137,12 @@ export function Routes({ routes, setRoutes }: { routes: Route[]; setRoutes: (r: 
     <p className="muted small">Teach ChartPilot how to reach a place in Epic by naming the tabs or links to click, in order. It only clicks routes you approve, checks each step, stops if the patient banner changes, and refuses to type or click words like Sign, Order, Accept or Close. A search step types into a box you point to and presses Enter; it will not type action words.
       To work one patient at a time: add an open-patient step (point at the patient-search box; it types that patient's MRN and waits for the chart to come up), then an encounter-by-date step (it opens the encounter matching the date you enter), then the steps to read labs, notes and imaging. You log in to Epic yourself; ChartPilot never types your password and never stores the MRN or date.
       Run Citrix in a window (not full screen) on your main display, with ChartPilot beside it or on another display.</p>
-    {status && <p className="small">{status[2] ? <span className="ok">Accessibility on.</span> : <span className="warn">Accessibility is off: turn on ChartPilot in System Settings &gt; Privacy &amp; Security &gt; Accessibility, then restart.</span>}{" "}
+    {status && <p className="small">{status[2] ? <span className="ok">Accessibility on.</span> : <span className="warn">Accessibility is off. Click the button below to ask macOS, then turn on ChartPilot in the pane that opens and restart.</span>}{" "}
       {status[1] ? <span className="ok">STOP hotkey Cmd+Shift+. ready.</span> : <span className="warn">STOP hotkey could not be registered. Use the STOP button or move the mouse.</span>}</p>}
+    {status && !status[2] && <div className="row" style={{ margin: "0 0 8px" }}>
+      <button className="pill" onClick={async () => { const t = await invoke<boolean>("request_accessibility").catch(() => false); setStatus((s) => s ? [s[0], s[1], t] : s); if (!t) setMsg("macOS was asked. If no dialog appeared, open System Settings > Privacy & Security > Accessibility, click +, add /Applications/ChartPilot.app, turn it on, then restart ChartPilot."); }}>Turn on Accessibility</button>
+      <span className="muted small">This makes ChartPilot appear in the Accessibility list. If it still does not show, add it with the + button there.</span>
+    </div>}
     <div className="row">
       <select value={cur} onChange={(e) => setCur(+e.target.value)}><option value={-1}>Pick a route</option>{routes.map((x, i) => <option key={i} value={i}>{x.name}{x.approved ? "" : " (not approved)"}</option>)}</select>
       <input placeholder="new route name, e.g. Labs" value={name} onChange={(e) => setName(e.target.value)} />

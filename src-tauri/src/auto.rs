@@ -21,7 +21,11 @@ mod mac {
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
     use core_graphics::geometry::CGPoint;
     #[link(name = "ApplicationServices", kind = "framework")]
-    extern "C" { fn AXIsProcessTrusted() -> bool; }
+    extern "C" {
+        fn AXIsProcessTrusted() -> bool;
+        fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
+        static kAXTrustedCheckOptionPrompt: *const c_void;
+    }
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGEventCreateScrollWheelEvent(source: *const c_void, units: u32, wheel_count: u32, wheel1: i32, ...) -> *mut c_void;
@@ -30,8 +34,29 @@ mod mac {
         fn CGEventKeyboardSetUnicodeString(event: *mut c_void, len: u64, s: *const u16);
     }
     #[link(name = "CoreFoundation", kind = "framework")]
-    extern "C" { fn CFRelease(cf: *const c_void); }
+    extern "C" {
+        fn CFRelease(cf: *const c_void);
+        static kCFBooleanTrue: *const c_void;
+        static kCFTypeDictionaryKeyCallBacks: c_void;
+        static kCFTypeDictionaryValueCallBacks: c_void;
+        fn CFDictionaryCreate(allocator: *const c_void, keys: *const *const c_void, values: *const *const c_void, num: isize, kcb: *const c_void, vcb: *const c_void) -> *const c_void;
+    }
     pub fn trusted() -> bool { unsafe { AXIsProcessTrusted() } }
+    /// Ask macOS for Accessibility. The prompt option both shows the system dialog and
+    /// registers ChartPilot in System Settings > Privacy & Security > Accessibility, so it
+    /// stops being invisible there. Returns whether trust is already granted.
+    pub fn prompt_trust() -> bool {
+        unsafe {
+            let keys = [kAXTrustedCheckOptionPrompt];
+            let values = [kCFBooleanTrue];
+            let opts = CFDictionaryCreate(std::ptr::null(), keys.as_ptr(), values.as_ptr(), 1,
+                &kCFTypeDictionaryKeyCallBacks as *const _ as *const c_void,
+                &kCFTypeDictionaryValueCallBacks as *const _ as *const c_void);
+            let t = AXIsProcessTrustedWithOptions(opts);
+            if !opts.is_null() { CFRelease(opts); }
+            t
+        }
+    }
     fn src() -> Result<CGEventSource, String> { CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|_| "no event source".to_string()) }
     pub fn point(xn: f64, yn: f64) -> CGPoint {
         let b = CGDisplay::main().bounds();
@@ -170,6 +195,16 @@ pub fn cursor_pos() -> Result<[f64; 2], String> {
     { mac::cursor_norm() }
     #[cfg(not(target_os = "macos"))]
     { Err("cursor position is only available in the Mac app".into()) }
+}
+
+/// Trigger the macOS Accessibility prompt and register ChartPilot in the Accessibility list.
+/// Returns true if trust is already granted. On non-mac there is nothing to request.
+#[tauri::command]
+pub fn request_accessibility() -> bool {
+    #[cfg(target_os = "macos")]
+    { mac::prompt_trust() }
+    #[cfg(not(target_os = "macos"))]
+    { false }
 }
 
 #[tauri::command]
