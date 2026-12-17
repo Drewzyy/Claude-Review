@@ -108,18 +108,28 @@ export function RegistryPage({ dict, reviews, cfg, setCfg, log }: { dict: Dictio
     if (!reg || !prev) return;
     const next = applyChanges(reg, prev.row, prev.changes), text = serialize(next);
     try {
-      let bak = "", target = cfg.path;
+      let bak = "", target = cfg.path, newPath = "";
       if (isX(cfg.path)) { // never rewrite the original workbook: formatting and formulas would be lost
         const X = await import("xlsx"), ws = X.utils.aoa_to_sheet([next.headers, ...next.rows]), wb = X.utils.book_new();
         X.utils.book_append_sheet(wb, ws, "Registry");
         const d = new Date(), stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}${String(d.getSeconds()).padStart(2, "0")}`;
-        target = cfg.path.replace(/\.xlsx?$/i, ` (ChartPilot ${stamp}).xlsx`);
+        // Strip any existing "(ChartPilot ...)" so repeated saves don't nest the name. Each save is a
+        // full snapshot of the accumulated registry in a new file; the original is never touched.
+        const base = cfg.path.replace(/ \(ChartPilot[^)]*\)(?=\.xlsx?$)/i, "");
+        target = base.replace(/\.xlsx?$/i, ` (ChartPilot ${stamp}).xlsx`);
+        newPath = target;
         await invoke("write_b64", { path: target, data: X.write(wb, { type: "base64", bookType: "xlsx" }) });
         bak = "original left unchanged";
       } else bak = await invoke<string>("write_text", { path: cfg.path, content: text, backup: true });
       const problems = verifySaved(reg, await readAny(target), prev.row, prev.changes);
       if (problems.length) setErr(`Saved file does not match: ${problems.join("; ")}. ${bak}`);
-      else { setMsg(isX(cfg.path) ? `Saved and verified as a new file: ${target}. Your original workbook was not changed.` : `Saved and verified. Backup: ${bak || "none (new file)"}`); log(`Registry updated (${prev.changes.filter((c) => c.kind === "fill").length} cells)`); setReg(next); setPrev(null); }
+      else {
+        // Point the active file at the newest copy so reopening later continues from your updated
+        // data, not the untouched original. The original keeps its formatting; the copy does not.
+        if (newPath) setCfg({ ...cfg, path: newPath });
+        setMsg(isX(cfg.path) ? `Saved and verified as a new file: ${target}. This copy is now the one ChartPilot keeps updating; your original workbook was not changed.` : `Saved and verified. Backup: ${bak || "none (new file)"}`);
+        log(`Registry updated (${prev.changes.filter((c) => c.kind === "fill").length} cells)`); setReg(next); setPrev(null);
+      }
     } catch (e) { setErr(String(e)); }
   };
   return <><h1>Patient Registry</h1>
