@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { suggestMap, patientVars, parseRegistry, guessColumns, headerRow } from "./registry";
+import { suggestMap, patientVars, parseRegistry, guessColumns, headerRow, findRow } from "./registry";
 
 const fields = [
   { variable: "age_at_dx", label: "Age at diagnosis" },
@@ -22,6 +22,25 @@ describe("header row detection", () => {
     expect(r.headers).toEqual(["record_id", "mrn", "arr_date", "iss"]);
     expect(r.rows.length).toBe(2);
     expect(r.rows[0]).toEqual(["S1", "1001", "2026-01-02", "25"]);
+  });
+});
+
+describe("registry with no study-id column (MRN-keyed)", () => {
+  // Shaped like the real export: banner rows, a blank leading column, MRN present, no study id.
+  const text = ["Registry Export", "", "", "", "", "", "", "",
+    ",MRN,Arr Date,ISS",
+    ",1001,2026-01-02,25",
+    ",1002,2026-01-03,16"].join("\n");
+  it("falls back to MRN as the key and skips the blank leading column", () => {
+    const r = parseRegistry(text);
+    const g = guessColumns(r.headers);
+    expect(g.idCol).toBe("MRN");
+    expect(g.mrnCol).toBe("MRN");
+  });
+  it("finds the right row by MRN only when identifier matching is approved", () => {
+    const r = parseRegistry(text);
+    expect(findRow(r, "MRN", "1002")).toEqual({ error: "Matching on 'MRN' needs explicit approval" });
+    expect(findRow(r, "MRN", "1002", true)).toEqual({ index: 1 });
   });
 });
 
@@ -57,11 +76,16 @@ describe("guessColumns", () => {
     const g = guessColumns(["Record ID", "MRN", "Surgery Date", "ECOG"]);
     expect(g).toEqual({ idCol: "Record ID", mrnCol: "MRN", dateCol: "Surgery Date" });
   });
-  it("falls back sensibly and never picks MRN as the id", () => {
+  it("falls back to MRN as the key when there is no study-id column", () => {
+    // MRN is the only per-patient identifier here; a column like Age would collide across patients.
+    // findRow still refuses MRN matching until the user approves it, so the safeguard stays.
     const g = guessColumns(["MRN", "Age", "Visit Date"]);
     expect(g.mrnCol).toBe("MRN");
     expect(g.dateCol).toBe("Visit Date");
-    expect(g.idCol).not.toBe("MRN");
+    expect(g.idCol).toBe("MRN");
+  });
+  it("prefers a real study-id column over MRN when one exists", () => {
+    expect(guessColumns(["Study ID", "MRN", "Age"]).idCol).toBe("Study ID");
   });
 });
 

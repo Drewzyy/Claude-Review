@@ -78,11 +78,17 @@ export function RegistryPage({ dict, reviews, cfg, setCfg, log }: { dict: Dictio
       setErr(""); const r = parseRegistry(await readAny(path), isX(path) ? "," : undefined); setReg(r);
       // Auto-detect the key columns and propose mappings so nothing has to be picked by hand. You can still change any of it.
       const g = guessColumns(r.headers);
-      const next = { ...cfg, path, idCol: cfg.idCol || g.idCol || r.headers[0], mrnCol: cfg.mrnCol ?? (g.mrnCol || undefined), dateCol: cfg.dateCol ?? (g.dateCol || undefined) };
+      const next = { ...cfg, path, idCol: cfg.idCol || g.idCol || (r.headers.find((h) => h.trim()) ?? ""), mrnCol: cfg.mrnCol ?? (g.mrnCol || undefined), dateCol: cfg.dateCol ?? (g.dateCol || undefined) };
       if (dict && Object.keys(next.map).length === 0) next.map = suggestMap(r.headers, dict.fields, {}, next.idCol);
       setCfg(next);
+      // A registry with no study-ID column is keyed by MRN. Turn on identifier matching so lookups
+      // work, and say so, instead of leaving the user with silent "no row found" errors.
+      const keyedByMrn = /mrn|dob|birth/i.test(next.idCol);
+      if (keyedByMrn) setAllowId(true);
       const guessed = [g.mrnCol && "MRN", g.dateCol && "encounter date", Object.keys(next.map).length && `${Object.keys(next.map).length} columns`].filter(Boolean);
-      if (guessed.length) setMsg(`Auto-detected ${guessed.join(", ")} from the headers. Check each one below. Nothing is written to your registry file until you preview and save per patient.`);
+      const base = guessed.length ? `Auto-detected ${guessed.join(", ")} from the headers. ` : "";
+      const mrnNote = keyedByMrn ? `This registry has no study-ID column, so patients are looked up by MRN (${next.idCol}), which is already approved below. ` : "";
+      if (base || mrnNote) setMsg(`${base}${mrnNote}Check each one below. Nothing is written to your registry file until you preview and save per patient.`);
     } catch (e) { setErr(String(e)); }
   };
   if (!tauri()) return <><h1>Patient Registry</h1><div className="card">Works in the installed Mac app.</div></>;

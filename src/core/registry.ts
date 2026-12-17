@@ -16,7 +16,11 @@ export function guessColumns(headers: string[]): { idCol: string; mrnCol: string
   const find = (re: RegExp) => headers.find((h) => re.test(h)) ?? "";
   const mrnCol = find(/\bmrn\b|medical\s*record|\bmr\s*#|\bmr\s*no\b/i);
   const dateCol = find(/\b(surgery|procedure|operative|op|encounter|visit|admission|admit|index|event)\b.*date|date.*\b(surgery|procedure|encounter|visit|admission|index)\b/i) || find(/\bdos\b|date of (surgery|service|procedure|admission)/i) || find(/\bdate\b/i);
-  const idCol = find(/record\s*id|study\s*id|subject\s*id|\bredcap|^id$|record\b/i) || (headers.find((h) => h !== mrnCol) ?? headers[0] ?? "");
+  // Prefer a stable study id. Many real registries have none and are keyed by MRN, so fall
+  // back to MRN (the app then requires explicit approval to match on it). Never pick a blank header.
+  const idCol = find(/record\s*id|study\s*id|subject\s*id|\bredcap|^id$|record\b/i)
+    || mrnCol
+    || (headers.find((h) => h.trim() && h !== mrnCol) ?? headers.find((h) => h.trim()) ?? "");
   return { idCol, mrnCol, dateCol };
 }
 
